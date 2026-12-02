@@ -1,0 +1,20 @@
+============================================================================
+Nearest-neighbor resampling, scale 2.00x
+Image: images/portrait_1024.png (1024 x 1024 -> 2048 x 2048, grayscale)
+CPU cores available: 24
+Runs: 1 warm-up + 5 timed (times are median and min - max)
+============================================================================
+
+Version                    Median (ms)              Range (ms)   Speedup  Efficiency   Output
+Sequential                       5.854      5.803 -      6.023     1.00x          -        -
+OpenMP static  1 thread          5.772      5.502 -      6.086     1.01x     101.4%    match
+OpenMP static  2 threads         2.731      2.718 -      2.786     2.14x     107.2%    match
+OpenMP static  4 threads         1.396      1.371 -      2.986     4.19x     104.8%    match
+OpenMP static  8 threads         0.882      0.850 -      1.633     6.64x      83.0%    match
+OpenMP dynamic 1 thread          6.785      6.775 -      7.080     0.86x      86.3%    match
+OpenMP dynamic 2 threads         2.756      2.748 -      2.963     2.12x     106.2%    match
+OpenMP dynamic 4 threads         1.551      1.462 -      1.622     3.77x      94.3%    match
+OpenMP dynamic 8 threads         0.814      0.804 -      0.842     7.19x      89.8%    match
+
+Output check: every OpenMP output matches the sequential output
+Saved resized image to 'results/images/openmp_nearest_x2.0_portrait_1024.png'

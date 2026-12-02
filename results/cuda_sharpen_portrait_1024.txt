@@ -1,0 +1,17 @@
+====================================================================================
+Laplacian sharpen 3x3
+Image: images/portrait_1024.png (1024 x 1024, grayscale)
+GPU: NVIDIA GeForce RTX 5070 Laptop GPU
+Runs: 1 warm-up + 5 timed (times are median and min - max)
+====================================================================================
+
+Sequential (CPU): median 6.457 ms   range 6.436 - 6.501 ms
+
+Block        Time             Median (ms)              Range (ms)   Speedup   Output
+16x16        kernel only            0.045      0.040 -      0.045   143.61x    match
+             with transfers         1.477      1.423 -      2.830     4.37x
+32x32        kernel only            0.078      0.073 -      0.083    82.93x    match
+             with transfers         1.652      1.417 -      3.768     3.91x
+
+Output check: every CUDA output matches the sequential output
+Saved sharpened image to 'results/images/cuda_sharpen_portrait_1024.png'

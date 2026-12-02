@@ -1,0 +1,7 @@
+Date: Wed Dec  2 11:12:11 AM CST 2026
+CPU: AMD Ryzen AI 9 HX 370 w/ Radeon 890M
+CPU cores: 24
+CPU frequency governor: powersave
+GPU: NVIDIA GeForce RTX 5070 Laptop GPU, 595.104.02
+gcc: gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+nvcc: Build cuda_13.1.r13.1/compiler.37061995_0

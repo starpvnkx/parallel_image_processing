@@ -1,0 +1,20 @@
+============================================================================
+Nearest-neighbor resampling, scale 0.50x
+Image: images/landscape_512.png (512 x 512 -> 256 x 256, grayscale)
+CPU cores available: 24
+Runs: 1 warm-up + 5 timed (times are median and min - max)
+============================================================================
+
+Version                    Median (ms)              Range (ms)   Speedup  Efficiency   Output
+Sequential                       0.115      0.114 -      0.120     1.00x          -        -
+OpenMP static  1 thread          0.109      0.108 -      0.109     1.05x     105.2%    match
+OpenMP static  2 threads         0.055      0.055 -      0.066     2.07x     103.5%    match
+OpenMP static  4 threads         0.028      0.028 -      0.028     4.08x     102.1%    match
+OpenMP static  8 threads         0.029      0.029 -      0.068     3.91x      48.8%    match
+OpenMP dynamic 1 thread          0.158      0.157 -      0.162     0.73x      72.6%    match
+OpenMP dynamic 2 threads         0.061      0.059 -      0.066     1.89x      94.3%    match
+OpenMP dynamic 4 threads         0.031      0.031 -      0.031     3.71x      92.7%    match
+OpenMP dynamic 8 threads         0.018      0.017 -      0.019     6.35x      79.4%    match
+
+Output check: every OpenMP output matches the sequential output
+Saved resized image to 'results/images/openmp_nearest_x0.5_landscape_512.png'

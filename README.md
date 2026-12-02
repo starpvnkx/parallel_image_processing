@@ -14,10 +14,9 @@ Then we time all of them and compare how much faster the parallel versions are.
 The full assignment is in [docs/final_project_specification.pdf](docs/final_project_specification.pdf).
 The plan and milestones are in [ROADMAP.md](ROADMAP.md).
 
-> **Status:** M4 done. All four programs work: OpenMP and CUDA versions of
-> the Laplacian sharpen and the nearest-neighbor resize, each compared with
-> the sequential version.
-> Running the full benchmark comes next (M5).
+> **Status:** M5 done. All four programs work, and the full benchmark has been
+> run: see [results/summary.md](results/summary.md) and the charts in
+> [results/charts/](results/charts/). The report comes next (M6).
 
 ---
 
@@ -104,12 +103,47 @@ nvcc -O2 -arch=native nearest_neighbor.cu -o nearest_neighbor
 ./nearest_neighbor ../images/landscape_1024.png 2.0
 ```
 
+## Run every benchmark
+
+From the project folder, this compiles all four programs and runs each one on
+every test image (and at 0.5× and 2.0× for nearest neighbor). Each program's
+output is saved in `results/`:
+
+```bash
+./run_benchmarks.sh
+```
+
+Then this turns those outputs into tables in `results/summary.md`:
+
+```bash
+python3 summarize_results.py
+```
+
+And this draws the charts into `results/charts/`. It needs `matplotlib`, which
+we install in a virtual environment inside the project (only needed once):
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install matplotlib
+```
+
+```bash
+.venv/bin/python make_charts.py
+```
+
+For steadier CPU timings, switch the CPU to its `performance` mode first:
+
+```bash
+sudo cpupower frequency-set -g performance
+```
+
 ## Requirements
 
 - Linux with `gcc` (OpenMP is included)
 - An NVIDIA GPU and the CUDA Toolkit (`nvcc`) for the CUDA part
 - `stb_image.h` and `stb_image_write.h`, single-header image libraries
   included in the repository
+- Python 3 for `summarize_results.py` (no extra packages), plus `matplotlib`
+  for `make_charts.py`
 
 ## Test images
 

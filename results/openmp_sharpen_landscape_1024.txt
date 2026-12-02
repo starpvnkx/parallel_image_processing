@@ -1,0 +1,20 @@
+============================================================================
+Laplacian sharpen 3x3
+Image: images/landscape_1024.png (1024 x 1024, grayscale)
+CPU cores available: 24
+Runs: 1 warm-up + 5 timed (times are median and min - max)
+============================================================================
+
+Version                    Median (ms)              Range (ms)   Speedup  Efficiency   Output
+Sequential                      10.884     10.863 -     11.370     1.00x          -        -
+OpenMP static  1 thread         10.246     10.193 -     11.100     1.06x     106.2%    match
+OpenMP static  2 threads         5.102      5.097 -      5.765     2.13x     106.7%    match
+OpenMP static  4 threads         3.347      3.121 -      3.814     3.25x      81.3%    match
+OpenMP static  8 threads         1.571      1.563 -      1.630     6.93x      86.6%    match
+OpenMP dynamic 1 thread         10.441     10.375 -     10.576     1.04x     104.2%    match
+OpenMP dynamic 2 threads         5.231      5.199 -      5.486     2.08x     104.0%    match
+OpenMP dynamic 4 threads         2.863      2.851 -      2.905     3.80x      95.0%    match
+OpenMP dynamic 8 threads         1.540      1.507 -      1.596     7.07x      88.3%    match
+
+Output check: every OpenMP output matches the sequential output
+Saved sharpened image to 'results/images/openmp_sharpen_landscape_1024.png'

@@ -7,3 +7,6 @@ cuda/nearest_neighbor
 # Images written by the programs (test inputs live in images/)
 openmp/*.png
 cuda/*.png
+results/images/
+.venv/
+__pycache__/

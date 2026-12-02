@@ -42,7 +42,15 @@ parallel_image_processing/
 ├── cuda/
 │   ├── laplacian_sharpen.cu # sequential + CUDA sharpen, timing, output check
 │   └── nearest_neighbor.cu # sequential + CUDA resize, timing, output check
-└── results/                # copied program output, used for the report
+├── run_benchmarks.sh       # compiles all programs, runs them on every image → results/
+├── summarize_results.py    # reads results/*.txt → results/summary.md (tables)
+├── make_charts.py          # reads results/*.txt → results/charts/*.png (needs matplotlib)
+└── results/
+    ├── system.txt          # CPU, GPU, governor and compiler versions of the run
+    ├── <method>_<operation>_<image>.txt   # full output of each program run
+    ├── summary.md          # all results in tables, used for the report
+    ├── charts/             # OpenMP speedup, CUDA speedup, CUDA block size
+    └── images/             # output images (not committed)
 ```
 
 Each program has the same shape:
@@ -155,8 +163,22 @@ out[y][x] = in[src_y][src_x]
   why kernel-only and with-transfers times are measured in separate loops,
   and why with-transfers speedups are small or even below 1× for the 512
   images.
-- 16×16 blocks were faster than 32×32 for the kernel-only time in our first
-  runs.
+- 16×16 blocks were faster than (or equal to) 32×32 for the kernel-only time
+  in every case of the full run.
+- In the full run, the GPU with transfers was **slower** than the CPU for
+  shrinking with nearest neighbor (0.03×–0.24×): the work is tiny (under
+  0.5 ms on the CPU), so the copies and the idle wait cost far more than they
+  save. The GPU only wins with transfers when there is enough work, for
+  example the sharpen on 1024 images (about 4×).
+- Each program measures its own sequential baseline, and the OpenMP programs
+  (built with `gcc`) and the CUDA programs (host code built by `nvcc` with
+  `g++`) don't get exactly the same CPU times. For example, the sequential
+  sharpen on landscape_1024 took 10.9 ms in the OpenMP program and 6.5 ms in
+  the CUDA program. Speedups should be compared within one program.
+- The full run was done in `powersave` mode, and some results are clearly
+  noisy (for example OpenMP static with 8 threads on nearest 2.0×
+  landscape_1024: 3.5×, while dynamic reached 7.2×). Running again in
+  `performance` mode should make the numbers steadier.
 
 ### CUDA
 
@@ -199,7 +221,7 @@ Rules from the spec:
 | M2 ✅ | **Nov 27**   | OpenMP sharpen             | OpenMP sharpen added to the same file. 1/2/4/8 threads × static/dynamic. Output matches the sequential version. |
 | M3 ✅ | **Nov 28**   | Nearest neighbor (sequential + OpenMP) | `openmp/nearest_neighbor.c` works for 0.5× and 2.0×, same timing and output check. |
 | M4 ✅ | **Nov 29 – 30** | CUDA                    | `cuda/laplacian_sharpen.cu` and `cuda/nearest_neighbor.cu` with 16×16 and 32×32 blocks, kernel-only and with-transfer times. |
-| M5 | **Dec 1**       | Run all benchmarks         | Every program run on all 4 images. Output saved in `results/`. Tables and charts made for the report. |
+| M5 ✅ | **Dec 1**    | Run all benchmarks         | Every program run on all 4 images. Output saved in `results/`. Tables and charts made for the report. |
 | M6 | **Dec 2**       | Report                     | 4–6 page report: results, speedup, and why (thread overhead on small images, cache effects, GPU copy cost). |
 | M7 | **Dec 3**       | Presentation               | Demo works on new images outside the test set. README brought up to date. |
 

@@ -1,0 +1,17 @@
+====================================================================================
+Nearest-neighbor resampling, scale 2.00x
+Image: images/portrait_1024.png (1024 x 1024 -> 2048 x 2048, grayscale)
+GPU: NVIDIA GeForce RTX 5070 Laptop GPU
+Runs: 1 warm-up + 5 timed (times are median and min - max)
+====================================================================================
+
+Sequential (CPU): median 3.165 ms   range 3.155 - 3.169 ms
+
+Block        Time             Median (ms)              Range (ms)   Speedup   Output
+16x16        kernel only            0.141      0.136 -      0.144    22.45x    match
+             with transfers         1.900      1.651 -      4.580     1.67x
+32x32        kernel only            0.236      0.231 -      0.245    13.44x    match
+             with transfers         2.391      1.561 -      4.942     1.32x
+
+Output check: every CUDA output matches the sequential output
+Saved resized image to 'results/images/cuda_nearest_x2.0_portrait_1024.png'
