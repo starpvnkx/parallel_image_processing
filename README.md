@@ -2,73 +2,95 @@
 
 Final project for **CDA 4125: Concepts of Parallel and Distributed Processing**.
 
-This project measures how two parallel programming models perform on two image
-processing kernels, compared with a sequential baseline. It looks at speedup,
-scaling behavior, and synchronization/transfer overhead on single-channel
-(grayscale) images.
+We take two simple image operations, a **Gaussian blur** and a **bilinear
+resize**, and write each one three ways:
+
+1. **Sequential**: a normal C loop with one thread (the baseline).
+2. **OpenMP**: the same loop split across CPU threads.
+3. **CUDA**: one GPU thread per output pixel.
+
+Then we time all of them and compare how much faster the parallel versions are.
 
 The full assignment is in [docs/final_project_specification.pdf](docs/final_project_specification.pdf).
-The plan, architecture, and milestones are in [ROADMAP.md](ROADMAP.md).
+The plan and milestones are in [ROADMAP.md](ROADMAP.md).
 
 > **Status:** planning. No code has been written yet.
 
 ---
 
-## What we implement
+## The two operations
 
-| Category  | Chosen operation                  | Rules (from the spec)                                                                 |
-|-----------|-----------------------------------|---------------------------------------------------------------------------------------|
-| Filtering | **3×3 Gaussian Blur**             | Kernel `[1 2 1; 2 4 2; 1 2 1] / 16`. Zero-padding at borders. Same output size. No renormalization of border weights. |
-| Scaling   | **Bilinear Interpolation**        | 4-point weighted. Any scale factor, tested at **0.5×** (down) and **2.0×** (up). Out-of-bound coordinates clamp to edge pixels. |
+**Gaussian blur (3×3).** Each output pixel is a weighted average of itself
+and its 8 neighbors:
 
-| Implementation       | Model                                                                 |
-|----------------------|-----------------------------------------------------------------------|
-| Sequential (baseline)| Plain C, single thread. Reference output for correctness checks.      |
-| **OpenMP**           | `#pragma omp parallel for` over outer rows, `static` vs `dynamic` scheduling, `p ∈ {1, 2, 4, 8}` threads. |
-| **CUDA**             | 2D grid with `16×16` and `32×32` thread blocks, explicit boundary masking, global memory, separate kernel-only and transfer-inclusive timing. |
+```
+1 2 1
+2 4 2   / 16
+1 2 1
+```
 
-## Benchmark protocol
+Pixels outside the image count as `0` (zero-padding), and we always divide by
+16, even at the borders. The output image is the same size as the input.
 
-- **Inputs:** 2 photo classes (portrait, landscape) × 2 resolutions (512×512, 1024×1024) = 4 images.
-- **Runs:** 1 untimed warm-up + 5 timed repetitions per configuration.
-- **Reported:** median time and range (min–max).
-- **Timing excludes:** disk I/O and color/format conversion.
-- **CUDA:** reports both kernel-only time and host↔device-transfer-inclusive time.
+**Bilinear interpolation (resize).** For each output pixel, we find the
+matching spot in the input image and mix the 4 nearest input pixels, weighted
+by distance. We test shrinking to **0.5×** and enlarging to **2.0×**. Spots
+that fall outside the image use the closest edge pixel.
+
+## How each program works
+
+Each program is a single file that:
+
+1. Loads an image as grayscale (with `stb_image.h`).
+2. Runs the sequential version and the parallel version: 1 warm-up run, then
+   5 timed runs each.
+3. Prints the **median** time and the **range** (min–max), plus the speedup.
+4. Checks that the parallel output matches the sequential output.
+5. Saves the result image so we can look at it.
+
+Loading and saving are not timed. Only the operation itself is.
+
+## Build and run (planned)
+
+OpenMP, Gaussian blur:
+
+```bash
+cd openmp
+```
+
+```bash
+gcc -O2 -fopenmp gaussian_blur.c -o gaussian_blur -lm
+```
+
+```bash
+./gaussian_blur ../images/portrait_512.png
+```
+
+OpenMP, bilinear (second argument is the scale factor):
+
+```bash
+gcc -O2 -fopenmp bilinear.c -o bilinear -lm
+```
+
+```bash
+./bilinear ../images/landscape_1024.png 2.0
+```
+
+CUDA works the same way, but with `nvcc` from the `cuda/` folder:
+
+```bash
+nvcc -O2 gaussian_blur.cu -o gaussian_blur
+```
 
 ## Requirements
 
-- Linux, `gcc` with OpenMP support, `make`
-- NVIDIA GPU with the CUDA Toolkit (`nvcc`) for the CUDA backend
-- Python 3 (only for benchmark summaries/plots)
-- Image I/O through the single-header [stb](https://github.com/nothings/stb) libraries (`stb_image.h`, `stb_image_write.h`), stored in the repository
+- Linux with `gcc` (OpenMP is included)
+- An NVIDIA GPU and the CUDA Toolkit (`nvcc`) for the CUDA part
+- `stb_image.h` and `stb_image_write.h`, single-header image libraries
+  included in the repository
 
-## Build and run (planned interface)
+## Test images
 
-```bash
-make
-```
-
-```bash
-./bin/imgproc --op blur  --backend seq  -i data/portrait_512.png -o out/blur.png
-```
-
-```bash
-./bin/imgproc --op scale --factor 2.0 --backend omp --threads 8 --schedule dynamic -i data/landscape_1024.png -o out/up.png
-```
-
-```bash
-./bin/imgproc --op scale --factor 0.5 --backend cuda --block 32 -i data/portrait_1024.png -o out/down.png
-```
-
-```bash
-./scripts/run_benchmarks.sh
-```
-
-The interface above is the target design. The details are in [ROADMAP.md](ROADMAP.md).
-
-## Deliverables
-
-1. Source code for sequential, OpenMP, and CUDA versions of both operations
-2. Benchmark results (CSV) for the full test matrix
-3. Technical report (4–6 pages) in `docs/report/`
-4. A live demo in class, including images outside the test set
+The spec asks for a portrait photo and a landscape photo, each at 512×512 and
+1024×1024. They are in [images/](images/), and their sources are listed in
+[images/SOURCES.md](images/SOURCES.md).

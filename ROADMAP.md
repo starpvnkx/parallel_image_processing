@@ -1,29 +1,26 @@
 # Roadmap
 
-This document covers the project structure, the chosen operations and parallel
-mechanisms, and the milestones for the project (simulated schedule:
-**Nov 25 – Dec 3**).
+This document covers how the project is organized, what we chose to build,
+and the milestones (simulated schedule: **Nov 25 – Dec 3**).
 
-Source of truth for requirements: [docs/final_project_specification.pdf](docs/final_project_specification.pdf).
+The requirements come from [docs/final_project_specification.pdf](docs/final_project_specification.pdf).
 
 ---
 
-## 1. Scope
+## 1. What we chose
 
-The spec asks for **one filter**, **one scaling operation**, and **two parallel
-mechanisms**, each compared against a sequential baseline. We build only what
-the spec requires.
+The spec asks for exactly one filter, one scaling operation, and two parallel
+methods.
 
-| Decision        | Choice                         |
-|-----------------|--------------------------------|
-| Filter          | 3×3 Gaussian Blur              |
-| Scaling         | Bilinear Interpolation         |
-| Mechanism A     | OpenMP (shared memory, CPU)    |
-| Mechanism B     | CUDA (GPU)                     |
-| Language        | C (C99) for host code, CUDA C for kernels |
-| Image I/O       | `stb_image` / `stb_image_write` (outside timed regions) |
+| Choice          | What we use                 |
+|-----------------|-----------------------------|
+| Filter          | 3×3 Gaussian blur           |
+| Scaling         | Bilinear interpolation      |
+| Parallel method | OpenMP (CPU threads)        |
+| Parallel method | CUDA (GPU)                  |
 
-Out of scope: color images, other filters, Pthreads, MPI, GUIs.
+We keep it simple: plain C, one file per program, one compile command each,
+no Makefile, no extra libraries besides `stb_image`.
 
 ---
 
@@ -33,163 +30,142 @@ Out of scope: color images, other filters, Pthreads, MPI, GUIs.
 parallel_image_processing/
 ├── README.md
 ├── ROADMAP.md
-├── Makefile                  # builds bin/imgproc (CUDA=0 builds the CPU-only version)
 ├── docs/
-│   ├── final_project_specification.pdf
-│   └── report/               # final 4–6 page technical report
-├── include/
-│   ├── image.h               # Image struct, load/save/alloc/free
-│   ├── ops.h                 # function signatures for every operation × backend
-│   └── timer.h               # wall-clock timer, median/range helpers
-├── src/
-│   ├── main.c                # command-line parsing, dispatch, warm-up + 5 reps, CSV output
-│   ├── common/
-│   │   ├── image.c           # stb load → grayscale uint8, save
-│   │   └── timer.c
-│   ├── sequential/
-│   │   ├── gaussian_blur.c
-│   │   └── bilinear.c
-│   ├── openmp/
-│   │   ├── gaussian_blur.c
-│   │   └── bilinear.c
-│   └── cuda/
-│       ├── gaussian_blur.cu
-│       └── bilinear.cu
-├── third_party/
-│   ├── stb_image.h
-│   └── stb_image_write.h
-├── data/                     # benchmark inputs (portrait/landscape × 512/1024) + extra demo images
-├── scripts/
-│   ├── run_benchmarks.sh     # runs the full test matrix → results/*.csv
-│   ├── verify.sh             # compares every parallel output with the sequential output
-│   └── summarize.py          # tables and plots for the report
-├── results/                  # CSV files and plots (generated)
-└── out/                      # output images (generated, git-ignored)
+│   └── final_project_specification.pdf
+├── images/                 # test images (portrait/landscape, 512 and 1024) + SOURCES.md
+├── stb/
+│   ├── stb_image.h         # loads PNG/JPG
+│   └── stb_image_write.h   # saves PNG
+├── openmp/
+│   ├── gaussian_blur.c     # sequential + OpenMP blur, timing, output check
+│   └── bilinear.c          # sequential + OpenMP resize, timing, output check
+├── cuda/
+│   ├── gaussian_blur.cu    # sequential + CUDA blur, timing, output check
+│   └── bilinear.cu         # sequential + CUDA resize, timing, output check
+└── results/                # copied program output, used for the report
 ```
 
-### Design principles
+Each program has the same shape:
 
-- **One image type everywhere.** `Image { int width, height; uint8_t *data; }`,
-  single channel, row-major. Every backend takes `const Image *in` and writes to
-  an already-allocated `Image *out`.
-- **Same function shape for every backend.** For example:
-  `gaussian_blur_seq(in, out)`, `gaussian_blur_omp(in, out, threads, schedule)`,
-  `gaussian_blur_cuda(in, out, block, &timing)`. `main.c` picks one at run time.
-- **I/O stays outside the kernels.** Loading, grayscale conversion, and saving
-  happen in `common/` and are never inside a timed region.
-- **The sequential version is the reference.** Each parallel output is checked
-  against it.
-- **One binary.** `bin/imgproc` with the flags `--op`, `--backend`, `--factor`,
-  `--threads`, `--schedule`, `--block`, `--reps`, `--csv`.
+```c
+void gaussian_blur_sequential(const unsigned char *in, unsigned char *out, int w, int h);
+void gaussian_blur_openmp(const unsigned char *in, unsigned char *out, int w, int h);
+
+int main(int argc, char **argv)
+{
+    // 1. load the image as grayscale
+    // 2. time the sequential version (1 warm-up + 5 runs)
+    // 3. time the parallel version for every configuration
+    // 4. print median, min, max and speedup
+    // 5. check the outputs match, save the result image
+}
+```
+
+The sequential function is copied into each file so every program can run
+on its own and compare against its own baseline.
 
 ---
 
-## 3. Operations
+## 3. How the operations work
 
-### 3.1 Gaussian Blur (3×3)
+### Gaussian blur
+
+For each pixel `(x, y)`:
 
 ```
-        | 1 2 1 |
-K = 1/16| 2 4 2 |
-        | 1 2 1 |
+sum = 0
+for dy in -1..1:
+    for dx in -1..1:
+        if (x+dx, y+dy) is inside the image:
+            sum += weight[dy][dx] * in[y+dy][x+dx]
+out[y][x] = sum / 16
 ```
 
-- `out(x,y) = Σ K(i,j) · in(x+i, y+j)` for `i, j ∈ {-1, 0, 1}`.
-- **Zero-padding:** any neighbor outside the image counts as `0`.
-- **No renormalization:** border pixels still divide by 16. They come out darker,
-  and that is the expected result.
-- Integer arithmetic: sum the weighted values in an `int`, then
-  `out = (sum + 8) / 16` (rounded). The result always fits in `[0, 255]`, so
-  there is no clipping.
-- Output size = input size.
+- Pixels outside the image add `0` (zero-padding).
+- We always divide by 16 (the spec forbids renormalizing at the borders).
+- The biggest possible sum is `16 × 255`, so the result is never above 255.
+  Nothing gets clipped.
 
-### 3.2 Bilinear Interpolation
+### Bilinear interpolation
 
-- Output size: `W' = round(W · s)`, `H' = round(H · s)`, with `s ∈ {0.5, 2.0}`
-  (any positive `s` works).
-- Coordinate mapping (pixel-center aligned):
-  `sx = (x' + 0.5) / s − 0.5`, `sy = (y' + 0.5) / s − 0.5`.
-- **Clamping:** `sx` is clamped to `[0, W−1]` and `sy` to `[0, H−1]`, so mappings
-  outside the image use edge pixels.
-- `x0 = floor(sx)`, `x1 = min(x0+1, W−1)`, `fx = sx − x0` (same for y).
-- `out = (1−fx)(1−fy)·p00 + fx(1−fy)·p10 + (1−fx)fy·p01 + fx·fy·p11`, rounded and
-  clamped to `[0, 255]`.
-- `float` math on both CPU and GPU. A difference of at most 1 gray level from
-  the sequential output is allowed on CUDA (because of FMA and rounding).
+For a scale factor `s` (0.5 or 2.0), the output is `round(w × s)` ×
+`round(h × s)`. For each output pixel `(x, y)`:
+
+```
+src_x = (x + 0.5) / s - 0.5        // where this pixel lands in the input
+src_y = (y + 0.5) / s - 0.5
+clamp src_x to [0, w-1] and src_y to [0, h-1]   // edge pixels outside the image
+
+x0 = floor(src_x), x1 = min(x0 + 1, w - 1), fx = src_x - x0
+y0 = floor(src_y), y1 = min(y0 + 1, h - 1), fy = src_y - y0
+
+top    = in[y0][x0] * (1 - fx) + in[y0][x1] * fx
+bottom = in[y1][x0] * (1 - fx) + in[y1][x1] * fx
+out[y][x] = round(top * (1 - fy) + bottom * fy)
+```
 
 ---
 
-## 4. Parallel mechanisms
+## 4. How we parallelize
 
-### 4.1 OpenMP
+### OpenMP
 
-- `#pragma omp parallel for schedule(runtime)` on the **outer (row) loop**. The
-  schedule is set with `omp_set_schedule` to `static` or `dynamic`.
-- Threads: `p ∈ {1, 2, 4, 8}` via `omp_set_num_threads`.
-- **No race conditions:** each iteration writes only to its own output row, and
-  the input is read-only. No locks or atomics.
-- **No false sharing:** threads write whole rows. Row widths (512, 1024, 256,
-  2048 bytes) are multiples of the 64-byte cache line, so two threads never
-  write to the same cache line. Local sums are kept in registers, not in shared
-  arrays.
+- Put `#pragma omp parallel for` on the outer loop (rows), so each thread gets a
+  set of rows.
+- Test 1, 2, 4 and 8 threads with `omp_set_num_threads(p)`.
+- Test `schedule(static)` and `schedule(dynamic)`, using
+  `schedule(runtime)` + `omp_set_schedule(...)` so one function covers both.
+- No locks are needed: every thread writes different output pixels, and the
+  input is only read.
 
-### 4.2 CUDA
+### CUDA
 
-- 2D grid: `dim3 block(B, B)` with `B ∈ {16, 32}`,
-  `grid(ceil(W'/B), ceil(H'/B))`.
-- **Boundary masking:** `if (x >= W' || y >= H') return;` and zero-padding
-  checks for blur neighbors.
-- Global memory only, with one thread per output pixel.
-- Device buffers are allocated once, outside the timed region.
-- **Timing with `cudaEvent`:**
-  - *Kernel-only:* events around the kernel launch.
-  - *Transfer-inclusive:* events around H2D copy + kernel + D2H copy.
-- The warm-up run also absorbs CUDA context creation.
-- Every CUDA call is checked with a `CUDA_CHECK` macro.
+- One GPU thread per output pixel, in 2D blocks of 16×16 and 32×32.
+- Each thread checks `if (x >= w || y >= h) return;` because the grid can be
+  slightly larger than the image.
+- Timing with `cudaEvent`, measured two ways (the spec asks for both):
+  - **kernel only**: just the GPU computation
+  - **with transfers**: copy to GPU + kernel + copy back
 
 ---
 
-## 5. Benchmark matrix
+## 5. What we measure
 
-| Dimension    | Values                                                    |
-|--------------|-----------------------------------------------------------|
-| Images       | portrait_512, landscape_512, portrait_1024, landscape_1024 |
-| Operations   | blur, scale ×0.5, scale ×2.0                              |
-| Sequential   | 1 configuration                                           |
-| OpenMP       | p ∈ {1,2,4,8} × {static, dynamic} = 8 configurations      |
-| CUDA         | block ∈ {16×16, 32×32} = 2 configurations (kernel-only + transfer-inclusive) |
+| Thing           | Values                                                    |
+|-----------------|-----------------------------------------------------------|
+| Images          | portrait_512, landscape_512, portrait_1024, landscape_1024 |
+| Operations      | blur, resize 0.5×, resize 2.0×                            |
+| OpenMP          | threads 1, 2, 4, 8 × schedule static, dynamic             |
+| CUDA            | block 16×16, 32×32                                        |
 
-**Total:** 4 images × 3 operations × 11 configurations = **132 cases**. Each case
-has 1 warm-up and 5 timed runs.
+Rules from the spec:
 
-- CPU timing: `omp_get_wtime()` / `clock_gettime(CLOCK_MONOTONIC)` around the
-  operation call only.
-- Each case writes one CSV row:
-  `image,width,height,op,factor,backend,threads,schedule,block,median_ms,min_ms,max_ms[,kernel_median_ms,...]`.
-- Derived metrics in the report: speedup `T_seq / T_par`, parallel efficiency
-  `speedup / p` (OpenMP), and transfer overhead `T_incl − T_kernel` (CUDA).
+- 1 untimed warm-up run, then 5 timed runs. Report the **median** and the
+  **range** (min–max).
+- Don't time loading or saving the image.
+- Speedup = sequential time ÷ parallel time.
 
 ---
 
 ## 6. Milestones (Nov 25 – Dec 3)
 
-| # | Date            | Milestone                    | Deliverables / done when                                                                 |
-|---|-----------------|------------------------------|------------------------------------------------------------------------------------------|
-| M0 | **Nov 25**     | Project reset and planning   | Repository cleaned. `README.md` and `ROADMAP.md` written. Filters, mechanisms, and architecture fixed. |
-| M1 | **Nov 26**     | Base setup                   | Directory layout, `Makefile`, `.gitignore`, stb headers, `Image` load/save + grayscale, timer, `main.c` skeleton. The 4 benchmark images prepared (exactly 512² and 1024²). |
-| M2 | **Nov 27**     | Sequential baseline          | `gaussian_blur_seq` and `bilinear_seq` done. Outputs checked visually and on hand-computed small cases (borders, clamping, 0.5× and 2.0×). |
-| M3 | **Nov 28**     | OpenMP implementation        | `*_omp` for both operations with static/dynamic and p ∈ {1,2,4,8}. Output identical to the sequential version. |
-| M4 | **Nov 29 – 30**| CUDA implementation          | `*_cuda` for both operations, 16×16 and 32×32 blocks, masking, `cudaEvent` kernel-only and transfer-inclusive timing. `verify.sh` passes (blur exact, bilinear ≤ 1 gray level). |
-| M5 | **Dec 1**      | Benchmarking                 | `run_benchmarks.sh` runs all 132 cases (1 warm-up + 5 reps). CSV in `results/`. `summarize.py` produces tables and plots (speedup, efficiency, transfer overhead). |
-| M6 | **Dec 2**      | Technical report             | 4–6 page report in `docs/report/`: method, results, analysis of thread-launch overhead (512²), cache effects (1024²), static vs dynamic scheduling, and GPU transfer cost. |
-| M7 | **Dec 3**      | Final review and defense     | Clean build from scratch, README brought up to date, demo with images outside the test set, final tag `v1.0`. |
+| #  | Date            | Milestone                  | Done when                                                                 |
+|----|-----------------|----------------------------|---------------------------------------------------------------------------|
+| M0 | **Nov 25**      | Planning                   | README and ROADMAP written. Filter, scaling and parallel methods chosen. Test images ready. |
+| M1 | **Nov 26**      | Setup + sequential blur    | `stb/` headers added. `openmp/gaussian_blur.c` loads an image, runs the sequential blur, times it, and saves the result. |
+| M2 | **Nov 27**      | OpenMP blur                | OpenMP blur added to the same file. 1/2/4/8 threads × static/dynamic. Output matches the sequential version. |
+| M3 | **Nov 28**      | Bilinear (sequential + OpenMP) | `openmp/bilinear.c` works for 0.5× and 2.0×, same timing and output check. |
+| M4 | **Nov 29 – 30** | CUDA                       | `cuda/gaussian_blur.cu` and `cuda/bilinear.cu` with 16×16 and 32×32 blocks, kernel-only and with-transfer times. |
+| M5 | **Dec 1**       | Run all benchmarks         | Every program run on all 4 images. Output saved in `results/`. Tables and charts made for the report. |
+| M6 | **Dec 2**       | Report                     | 4–6 page report: results, speedup, and why (thread overhead on small images, cache effects, GPU copy cost). |
+| M7 | **Dec 3**       | Presentation               | Demo works on new images outside the test set. README brought up to date. |
 
 ---
 
 ## 7. Grading checklist (from the spec)
 
-- [ ] **Correctness (20):** no clipping. Blur and scaling each work on their own. Parallel output matches sequential.
-- [ ] **Implementation quality (25):** idiomatic OpenMP and CUDA. No races, deadlocks, or false sharing.
-- [ ] **Benchmarking rigor (20):** I/O excluded from timing. 1 warm-up + 5 trials. Median and range. CUDA kernel and transfer times separate.
-- [ ] **Report (20):** 4–6 pages of dense analysis.
-- [ ] **Reproducibility and defense (15):** one-command build and benchmark run. Demo works on new images.
+- [ ] **Correctness (20):** no clipping. Blur and resize each work on their own. Parallel output matches sequential.
+- [ ] **Code quality (25):** clean OpenMP and CUDA code. No race conditions, deadlocks or false sharing.
+- [ ] **Benchmarking (20):** timing excludes loading and saving. 1 warm-up + 5 runs. Median and range. CUDA kernel time separate from copy time.
+- [ ] **Report (20):** 4–6 pages.
+- [ ] **Demo (15):** runs on images outside the test set.
