@@ -1,5 +1,5 @@
 /*
- * 3x3 Gaussian blur on a grayscale image.
+ * 3x3 Gaussian blur on a grayscale image: sequential vs OpenMP.
  *
  * Kernel (divided by 16):
  *     1 2 1
@@ -11,11 +11,16 @@
  *   - Always divide by 16, also at the borders (no renormalization).
  *   - The output has the same size as the input.
  *
+ * The OpenMP version is tested with 1, 2, 4 and 8 threads, using both
+ * static and dynamic scheduling, and its output is compared with the
+ * sequential output.
+ *
  * Build:  gcc -O2 -fopenmp gaussian_blur.c -o gaussian_blur -lm
  * Run:    ./gaussian_blur ../images/portrait_512.png [output.png]
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <omp.h>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -26,6 +31,7 @@
 
 #define WARMUP_RUNS 1
 #define TIMED_RUNS 5
+#define CACHE_LINE 64
 
 static const int KERNEL[3][3] = {
     {1, 2, 1},
@@ -33,39 +39,99 @@ static const int KERNEL[3][3] = {
     {1, 2, 1},
 };
 
+static const int THREAD_COUNTS[] = {1, 2, 4, 8};
+#define NUM_THREAD_COUNTS (int)(sizeof(THREAD_COUNTS) / sizeof(THREAD_COUNTS[0]))
+
+// -----------------------------------------------------------------------------
+// One output pixel. Both versions use this, so they compute exactly the same thing.
+// -----------------------------------------------------------------------------
+static inline unsigned char blur_pixel(const unsigned char *in, int width, int height,
+                                       int x, int y)
+{
+    int sum = 0;
+
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            int nx = x + dx;
+            int ny = y + dy;
+
+            // Zero-padding: a neighbor outside the image adds 0.
+            if (nx < 0 || nx >= width || ny < 0 || ny >= height)
+                continue;
+
+            sum += KERNEL[dy + 1][dx + 1] * in[ny * width + nx];
+        }
+    }
+
+    // Divide by 16, rounding to the nearest integer (+8 is half of 16).
+    // The largest possible sum is 16 * 255, so the result is at most 255.
+    return (unsigned char)((sum + 8) / 16);
+}
+
 // -----------------------------------------------------------------------------
 // 1. Sequential Gaussian blur (baseline)
 // -----------------------------------------------------------------------------
 void gaussian_blur_sequential(const unsigned char *in, unsigned char *out,
                               int width, int height)
 {
-    for (int y = 0; y < height; y++) {
-        for (int x = 0; x < width; x++) {
-            int sum = 0;
-
-            for (int dy = -1; dy <= 1; dy++) {
-                for (int dx = -1; dx <= 1; dx++) {
-                    int nx = x + dx;
-                    int ny = y + dy;
-
-                    // Zero-padding: a neighbor outside the image adds 0.
-                    if (nx < 0 || nx >= width || ny < 0 || ny >= height)
-                        continue;
-
-                    sum += KERNEL[dy + 1][dx + 1] * in[ny * width + nx];
-                }
-            }
-
-            // Divide by 16, rounding to the nearest integer (+8 is half of 16).
-            // The largest possible sum is 16 * 255, so the result is at most 255.
-            out[y * width + x] = (unsigned char)((sum + 8) / 16);
-        }
-    }
+    for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+            out[y * width + x] = blur_pixel(in, width, height, x, y);
 }
 
 // -----------------------------------------------------------------------------
-// Timing helpers
+// 2. OpenMP Gaussian blur
+//
+// The rows (outer loop) are split among the threads. schedule(runtime) means
+// the schedule (static or dynamic) is picked in main() with omp_set_schedule(),
+// so one function covers both.
+//
+// No locks are needed: the input is only read, and every thread writes to
+// different output pixels. x, y and sum are declared inside the loop, so each
+// thread has its own copy.
 // -----------------------------------------------------------------------------
+void gaussian_blur_openmp(const unsigned char *in, unsigned char *out,
+                          int width, int height)
+{
+    #pragma omp parallel for schedule(runtime)
+    for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+            out[y * width + x] = blur_pixel(in, width, height, x, y);
+}
+
+// -----------------------------------------------------------------------------
+// Helpers
+// -----------------------------------------------------------------------------
+
+// Allocates an image buffer that starts at the beginning of a cache line.
+// When the width is a multiple of 64 (512 and 1024 are), every row then starts
+// on its own cache line, so two threads never write to the same cache line
+// (no false sharing).
+unsigned char *alloc_image(int width, int height)
+{
+    size_t size = (size_t)width * height;
+    size_t padded = (size + CACHE_LINE - 1) / CACHE_LINE * CACHE_LINE;
+    return aligned_alloc(CACHE_LINE, padded);
+}
+
+typedef void (*blur_function)(const unsigned char *, unsigned char *, int, int);
+
+// Runs the blur WARMUP_RUNS times without timing, then TIMED_RUNS times with
+// timing. Each run time (in ms) is stored in times_ms.
+void time_blur(blur_function blur, const unsigned char *in, unsigned char *out,
+               int width, int height, double *times_ms)
+{
+    for (int i = 0; i < WARMUP_RUNS; i++)
+        blur(in, out, width, height);
+
+    for (int i = 0; i < TIMED_RUNS; i++) {
+        double t0 = omp_get_wtime();
+        blur(in, out, width, height);
+        double t1 = omp_get_wtime();
+        times_ms[i] = (t1 - t0) * 1000.0;
+    }
+}
+
 static int compare_doubles(const void *a, const void *b)
 {
     double x = *(const double *)a;
@@ -73,16 +139,23 @@ static int compare_doubles(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
-// Sorts the times, prints the median and the range (min - max),
-// and returns the median.
-double print_times(const char *label, double *times_ms, int n)
+// Sorts the times and returns the median. min and max are the range.
+double median_and_range(double *times_ms, int n, double *min, double *max)
 {
     qsort(times_ms, n, sizeof(double), compare_doubles);
-    double median = times_ms[n / 2];  // n is odd (5), so this is the middle value
+    *min = times_ms[0];
+    *max = times_ms[n - 1];
+    return times_ms[n / 2];  // n is odd (5), so this is the middle value
+}
 
-    printf("%-28s median %9.3f ms   range %9.3f - %9.3f ms\n",
-           label, median, times_ms[0], times_ms[n - 1]);
-    return median;
+// Counts how many pixels are different between two images.
+long count_differences(const unsigned char *a, const unsigned char *b, int width, int height)
+{
+    long diff = 0;
+    for (long i = 0; i < (long)width * height; i++)
+        if (a[i] != b[i])
+            diff++;
+    return diff;
 }
 
 // -----------------------------------------------------------------------------
@@ -105,41 +178,82 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    unsigned char *out_seq = malloc((size_t)width * height);
-    if (!out_seq) {
+    unsigned char *out_seq = alloc_image(width, height);
+    unsigned char *out_par = alloc_image(width, height);
+    if (!out_seq || !out_par) {
         fprintf(stderr, "Error: out of memory\n");
         stbi_image_free(in);
+        free(out_seq);
+        free(out_par);
         return 1;
     }
 
-    printf("============================================================\n");
+    printf("============================================================================\n");
     printf("Gaussian blur 3x3\n");
     printf("Image: %s (%d x %d, grayscale)\n", input_path, width, height);
-    printf("Runs: %d warm-up + %d timed\n", WARMUP_RUNS, TIMED_RUNS);
-    printf("============================================================\n");
+    printf("CPU cores available: %d\n", omp_get_num_procs());
+    printf("Runs: %d warm-up + %d timed (times are median and min - max)\n",
+           WARMUP_RUNS, TIMED_RUNS);
+    printf("============================================================================\n\n");
+
+    printf("%-26s %11s %23s %9s %11s %8s\n",
+           "Version", "Median (ms)", "Range (ms)", "Speedup", "Efficiency", "Output");
+
+    double times_ms[TIMED_RUNS];
+    double min, max;
 
     // --- Sequential ---
-    double times_ms[TIMED_RUNS];
+    time_blur(gaussian_blur_sequential, in, out_seq, width, height, times_ms);
+    double seq_median = median_and_range(times_ms, TIMED_RUNS, &min, &max);
+    printf("%-26s %11.3f %10.3f - %10.3f %8.2fx %10s %8s\n",
+           "Sequential", seq_median, min, max, 1.0, "-", "-");
 
-    for (int i = 0; i < WARMUP_RUNS; i++)
-        gaussian_blur_sequential(in, out_seq, width, height);
+    // --- OpenMP: every schedule x thread count ---
+    const omp_sched_t schedules[] = {omp_sched_static, omp_sched_dynamic};
+    const char *schedule_names[] = {"static", "dynamic"};
+    int all_match = 1;
 
-    for (int i = 0; i < TIMED_RUNS; i++) {
-        double t0 = omp_get_wtime();
-        gaussian_blur_sequential(in, out_seq, width, height);
-        double t1 = omp_get_wtime();
-        times_ms[i] = (t1 - t0) * 1000.0;
+    for (int s = 0; s < 2; s++) {
+        // Chunk size 0 means "use the default": static gives each thread one
+        // equal block of rows, dynamic hands out one row at a time.
+        omp_set_schedule(schedules[s], 0);
+
+        for (int t = 0; t < NUM_THREAD_COUNTS; t++) {
+            int threads = THREAD_COUNTS[t];
+            omp_set_num_threads(threads);
+
+            memset(out_par, 0, (size_t)width * height);  // so the check is fair
+            time_blur(gaussian_blur_openmp, in, out_par, width, height, times_ms);
+            double median = median_and_range(times_ms, TIMED_RUNS, &min, &max);
+
+            double speedup = seq_median / median;
+            double efficiency = speedup / threads * 100.0;
+            long diff = count_differences(out_seq, out_par, width, height);
+            if (diff != 0)
+                all_match = 0;
+
+            char label[64];
+            snprintf(label, sizeof(label), "OpenMP %-7s %d thread%s",
+                     schedule_names[s], threads, threads == 1 ? "" : "s");
+            printf("%-26s %11.3f %10.3f - %10.3f %8.2fx %9.1f%% %8s\n",
+                   label, median, min, max, speedup, efficiency,
+                   diff == 0 ? "match" : "DIFFERS");
+        }
     }
-    print_times("Sequential", times_ms, TIMED_RUNS);
+
+    printf("\nOutput check: %s\n", all_match
+           ? "every OpenMP output matches the sequential output"
+           : "ERROR: some OpenMP outputs differ from the sequential output");
 
     // Save the result. Not timed.
-    if (!stbi_write_png(output_path, width, height, 1, out_seq, width)) {
+    if (!stbi_write_png(output_path, width, height, 1, out_par, width)) {
         fprintf(stderr, "Error: could not save '%s'\n", output_path);
     } else {
-        printf("\nSaved blurred image to '%s'\n", output_path);
+        printf("Saved blurred image to '%s'\n", output_path);
     }
 
     stbi_image_free(in);
     free(out_seq);
-    return 0;
+    free(out_par);
+    return all_match ? 0 : 1;
 }
