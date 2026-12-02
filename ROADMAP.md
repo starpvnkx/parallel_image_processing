@@ -78,7 +78,7 @@ for dy in -1..1:
     for dx in -1..1:
         if (x+dx, y+dy) is inside the image:
             sum += weight[dy][dx] * in[y+dy][x+dx]
-out[y][x] = sum / 16
+out[y][x] = (sum + 8) / 16          // divide by 16, rounded to nearest
 ```
 
 - Pixels outside the image add `0` (zero-padding).
@@ -151,8 +151,8 @@ Rules from the spec:
 
 | #  | Date            | Milestone                  | Done when                                                                 |
 |----|-----------------|----------------------------|---------------------------------------------------------------------------|
-| M0 | **Nov 25**      | Planning                   | README and ROADMAP written. Filter, scaling and parallel methods chosen. Test images ready. |
-| M1 | **Nov 26**      | Setup + sequential blur    | `stb/` headers added. `openmp/gaussian_blur.c` loads an image, runs the sequential blur, times it, and saves the result. |
+| M0 ✅ | **Nov 25**   | Planning                   | README and ROADMAP written. Filter, scaling and parallel methods chosen. Test images ready. |
+| M1 ✅ | **Nov 26**   | Setup + sequential blur    | `stb/` headers added. `openmp/gaussian_blur.c` loads an image, runs the sequential blur, times it, and saves the result. |
 | M2 | **Nov 27**      | OpenMP blur                | OpenMP blur added to the same file. 1/2/4/8 threads × static/dynamic. Output matches the sequential version. |
 | M3 | **Nov 28**      | Bilinear (sequential + OpenMP) | `openmp/bilinear.c` works for 0.5× and 2.0×, same timing and output check. |
 | M4 | **Nov 29 – 30** | CUDA                       | `cuda/gaussian_blur.cu` and `cuda/bilinear.cu` with 16×16 and 32×32 blocks, kernel-only and with-transfer times. |

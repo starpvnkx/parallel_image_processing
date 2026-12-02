@@ -1,0 +1,9 @@
+# Compiled programs
+openmp/gaussian_blur
+openmp/bilinear
+cuda/gaussian_blur
+cuda/bilinear
+
+# Images written by the programs (test inputs live in images/)
+openmp/*.png
+cuda/*.png

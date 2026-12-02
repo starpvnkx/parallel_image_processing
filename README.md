@@ -14,7 +14,8 @@ Then we time all of them and compare how much faster the parallel versions are.
 The full assignment is in [docs/final_project_specification.pdf](docs/final_project_specification.pdf).
 The plan and milestones are in [ROADMAP.md](ROADMAP.md).
 
-> **Status:** planning. No code has been written yet.
+> **Status:** M1 done. `openmp/gaussian_blur.c` runs the sequential blur.
+> The OpenMP version comes next (M2).
 
 ---
 
