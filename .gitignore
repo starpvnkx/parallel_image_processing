@@ -2,7 +2,7 @@
 openmp/laplacian_sharpen
 openmp/nearest_neighbor
 cuda/laplacian_sharpen
-cuda/bilinear
+cuda/nearest_neighbor
 
 # Images written by the programs (test inputs live in images/)
 openmp/*.png

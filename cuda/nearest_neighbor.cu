@@ -1,9 +1,10 @@
 /*
- * Bilinear interpolation (resize) on a grayscale image: sequential (CPU) vs
- * CUDA (GPU).
+ * Nearest-neighbor resampling (resize) on a grayscale image: sequential (CPU)
+ * vs CUDA (GPU).
  *
- * For every output pixel we find where it lands in the input image, then mix
- * the 4 nearest input pixels, weighted by how close they are.
+ * For every output pixel we find where its center lands in the input image
+ * and copy the input pixel that contains that point. No mixing, no math on
+ * the pixel values.
  *
  * Rules from the spec:
  *   - Any scale factor works; we test 0.5 (shrink) and 2.0 (enlarge).
@@ -18,8 +19,8 @@
  * starts the next kernel. Timing the kernel in its own loop keeps that wait
  * out of the kernel-only time; the with-transfers time still includes it.
  *
- * Build:  nvcc -O2 -arch=native bilinear.cu -o bilinear
- * Run:    ./bilinear ../images/landscape_1024.png 2.0 [output.png]
+ * Build:  nvcc -O2 -arch=native nearest_neighbor.cu -o nearest_neighbor
+ * Run:    ./nearest_neighbor ../images/landscape_1024.png 2.0 [output.png]
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,69 +56,47 @@ static const int BLOCK_SIZES[] = {16, 32};
 
 // -----------------------------------------------------------------------------
 // One output pixel. __host__ __device__ means this function is compiled for
-// both the CPU and the GPU, so both versions use the same formula.
+// both the CPU and the GPU, so both versions compute exactly the same thing.
 // -----------------------------------------------------------------------------
-__host__ __device__ inline unsigned char bilinear_pixel(const unsigned char *in, int in_width,
-                                                        int in_height, int x, int y,
-                                                        float factor)
+__host__ __device__ inline unsigned char nearest_pixel(const unsigned char *in, int in_width,
+                                                       int in_height, int x, int y,
+                                                       float factor)
 {
     // Where the center of output pixel (x, y) lands in the input image.
-    float src_x = (x + 0.5f) / factor - 0.5f;
-    float src_y = (y + 0.5f) / factor - 0.5f;
+    // The value is never negative, so (int) works like floor() and picks the
+    // input pixel that contains that point.
+    int src_x = (int)((x + 0.5f) / factor);
+    int src_y = (int)((y + 0.5f) / factor);
 
     // Clamp to the image, so positions outside it use the edge pixels.
-    if (src_x < 0) src_x = 0;
-    if (src_y < 0) src_y = 0;
     if (src_x > in_width - 1) src_x = in_width - 1;
     if (src_y > in_height - 1) src_y = in_height - 1;
 
-    // The 4 neighbors: (x0, y0) is the top-left one.
-    // src_x and src_y are never negative here, so (int) works like floor().
-    int x0 = (int)src_x;
-    int y0 = (int)src_y;
-    int x1 = (x0 + 1 < in_width) ? x0 + 1 : x0;
-    int y1 = (y0 + 1 < in_height) ? y0 + 1 : y0;
-
-    // How far we are from the top-left neighbor (0.0 to 1.0).
-    float fx = src_x - x0;
-    float fy = src_y - y0;
-
-    float top_left     = in[y0 * in_width + x0];
-    float top_right    = in[y0 * in_width + x1];
-    float bottom_left  = in[y1 * in_width + x0];
-    float bottom_right = in[y1 * in_width + x1];
-
-    // Mix horizontally, then vertically.
-    float top    = top_left    * (1 - fx) + top_right    * fx;
-    float bottom = bottom_left * (1 - fx) + bottom_right * fx;
-    float value  = top * (1 - fy) + bottom * fy;
-
-    // The weights add up to 1, so value stays between 0 and 255 (no clipping).
-    // Adding 0.5 rounds to the nearest integer.
-    return (unsigned char)(value + 0.5f);
+    return in[src_y * in_width + src_x];
 }
 
 // -----------------------------------------------------------------------------
-// 1. Sequential bilinear resize (CPU baseline)
+// 1. Sequential nearest-neighbor resize (CPU baseline)
 // -----------------------------------------------------------------------------
-void bilinear_sequential(const unsigned char *in, int in_width, int in_height,
-                         unsigned char *out, int out_width, int out_height, float factor)
+void nearest_neighbor_sequential(const unsigned char *in, int in_width, int in_height,
+                                 unsigned char *out, int out_width, int out_height,
+                                 float factor)
 {
     for (int y = 0; y < out_height; y++)
         for (int x = 0; x < out_width; x++)
-            out[y * out_width + x] = bilinear_pixel(in, in_width, in_height, x, y, factor);
+            out[y * out_width + x] = nearest_pixel(in, in_width, in_height, x, y, factor);
 }
 
 // -----------------------------------------------------------------------------
-// 2. CUDA bilinear kernel: each GPU thread computes one output pixel.
+// 2. CUDA nearest-neighbor kernel: each GPU thread computes one output pixel.
 //
 // The grid is rounded up to whole blocks, so it can be a bit larger than the
 // output image. Threads that land outside it do nothing (boundary masking).
 // in and out are in the GPU's global memory.
 // -----------------------------------------------------------------------------
-__global__ void bilinear_kernel(const unsigned char *in, int in_width, int in_height,
-                                unsigned char *out, int out_width, int out_height,
-                                float factor)
+__global__ void nearest_neighbor_kernel(const unsigned char *in, int in_width, int in_height,
+                                        unsigned char *out, int out_width, int out_height,
+                                        float factor)
 {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
@@ -125,7 +104,7 @@ __global__ void bilinear_kernel(const unsigned char *in, int in_width, int in_he
     if (x >= out_width || y >= out_height)
         return;
 
-    out[y * out_width + x] = bilinear_pixel(in, in_width, in_height, x, y, factor);
+    out[y * out_width + x] = nearest_pixel(in, in_width, in_height, x, y, factor);
 }
 
 // -----------------------------------------------------------------------------
@@ -154,20 +133,13 @@ double median_and_range(double *times_ms, int n, double *min, double *max)
     return times_ms[n / 2];  // n is odd (5), so this is the middle value
 }
 
-// Counts how many pixels are different between two images, and stores the
-// biggest difference in *max_diff.
-long count_differences(const unsigned char *a, const unsigned char *b, int width, int height,
-                       int *max_diff)
+// Counts how many pixels are different between two images.
+long count_differences(const unsigned char *a, const unsigned char *b, int width, int height)
 {
     long diff = 0;
-    *max_diff = 0;
-    for (long i = 0; i < (long)width * height; i++) {
-        int d = abs(a[i] - b[i]);
-        if (d != 0)
+    for (long i = 0; i < (long)width * height; i++)
+        if (a[i] != b[i])
             diff++;
-        if (d > *max_diff)
-            *max_diff = d;
-    }
     return diff;
 }
 
@@ -183,7 +155,7 @@ int main(int argc, char **argv)
     }
     const char *input_path = argv[1];
     float factor = (float)atof(argv[2]);
-    const char *output_path = (argc >= 4) ? argv[3] : "bilinear_output.png";
+    const char *output_path = (argc >= 4) ? argv[3] : "nearest_neighbor_output.png";
 
     if (factor <= 0) {
         fprintf(stderr, "Error: the scale factor must be a positive number\n");
@@ -232,7 +204,7 @@ int main(int argc, char **argv)
     CUDA_CHECK(cudaEventCreate(&stop));
 
     printf("====================================================================================\n");
-    printf("Bilinear interpolation, scale %.2fx\n", factor);
+    printf("Nearest-neighbor resampling, scale %.2fx\n", factor);
     printf("Image: %s (%d x %d -> %d x %d, grayscale)\n",
            input_path, in_width, in_height, out_width, out_height);
     printf("GPU: %s\n", gpu.name);
@@ -245,11 +217,11 @@ int main(int argc, char **argv)
 
     // --- Sequential (CPU) ---
     for (int i = 0; i < WARMUP_RUNS; i++)
-        bilinear_sequential(in, in_width, in_height, out_seq, out_width, out_height, factor);
+        nearest_neighbor_sequential(in, in_width, in_height, out_seq, out_width, out_height, factor);
 
     for (int i = 0; i < TIMED_RUNS; i++) {
         double t0 = now_ms();
-        bilinear_sequential(in, in_width, in_height, out_seq, out_width, out_height, factor);
+        nearest_neighbor_sequential(in, in_width, in_height, out_seq, out_width, out_height, factor);
         times_ms[i] = now_ms() - t0;
     }
     double seq_median = median_and_range(times_ms, TIMED_RUNS, &min, &max);
@@ -275,8 +247,8 @@ int main(int argc, char **argv)
         for (int i = 0; i < WARMUP_RUNS + TIMED_RUNS; i++) {
             CUDA_CHECK(cudaEventRecord(start));
             CUDA_CHECK(cudaMemcpy(d_in, in, in_bytes, cudaMemcpyHostToDevice));
-            bilinear_kernel<<<grid, block>>>(d_in, in_width, in_height,
-                                             d_out, out_width, out_height, factor);
+            nearest_neighbor_kernel<<<grid, block>>>(d_in, in_width, in_height,
+                                                     d_out, out_width, out_height, factor);
             CUDA_CHECK(cudaGetLastError());
             CUDA_CHECK(cudaMemcpy(out_gpu, d_out, out_bytes, cudaMemcpyDeviceToHost));
             CUDA_CHECK(cudaEventRecord(stop));
@@ -291,8 +263,8 @@ int main(int argc, char **argv)
         // Loop 2, kernel only: the input is already on the GPU from loop 1.
         for (int i = 0; i < WARMUP_RUNS + TIMED_RUNS; i++) {
             CUDA_CHECK(cudaEventRecord(start));
-            bilinear_kernel<<<grid, block>>>(d_in, in_width, in_height,
-                                             d_out, out_width, out_height, factor);
+            nearest_neighbor_kernel<<<grid, block>>>(d_in, in_width, in_height,
+                                                     d_out, out_width, out_height, factor);
             CUDA_CHECK(cudaGetLastError());
             CUDA_CHECK(cudaEventRecord(stop));
             CUDA_CHECK(cudaEventSynchronize(stop));
@@ -303,8 +275,7 @@ int main(int argc, char **argv)
                 kernel_ms[i - WARMUP_RUNS] = ms;
         }
 
-        int max_diff;
-        long diff = count_differences(out_seq, out_gpu, out_width, out_height, &max_diff);
+        long diff = count_differences(out_seq, out_gpu, out_width, out_height);
         if (diff != 0)
             all_match = 0;
 
@@ -318,9 +289,6 @@ int main(int argc, char **argv)
         median = median_and_range(total_ms, TIMED_RUNS, &min, &max);
         printf("%-12s %-16s %11.3f %10.3f - %10.3f %8.2fx\n", "", "with transfers",
                median, min, max, seq_median / median);
-
-        if (diff != 0)
-            printf("%-12s %ld pixels differ, by at most %d\n", "", diff, max_diff);
     }
 
     printf("\nOutput check: %s\n", all_match

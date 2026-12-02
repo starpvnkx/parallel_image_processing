@@ -15,7 +15,8 @@ The full assignment is in [docs/final_project_specification.pdf](docs/final_proj
 The plan and milestones are in [ROADMAP.md](ROADMAP.md).
 
 > **Status:** M4 done. All four programs work: OpenMP and CUDA versions of
-> the blur and the bilinear resize, each compared with the sequential version.
+> the Laplacian sharpen and the nearest-neighbor resize, each compared with
+> the sequential version.
 > Running the full benchmark comes next (M5).
 
 ---
@@ -96,11 +97,11 @@ nvcc -O2 -arch=native laplacian_sharpen.cu -o laplacian_sharpen
 ```
 
 ```bash
-nvcc -O2 -arch=native bilinear.cu -o bilinear
+nvcc -O2 -arch=native nearest_neighbor.cu -o nearest_neighbor
 ```
 
 ```bash
-./bilinear ../images/landscape_1024.png 2.0
+./nearest_neighbor ../images/landscape_1024.png 2.0
 ```
 
 ## Requirements

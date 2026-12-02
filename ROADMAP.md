@@ -41,7 +41,7 @@ parallel_image_processing/
 │   └── nearest_neighbor.c  # sequential + OpenMP resize, timing, output check
 ├── cuda/
 │   ├── laplacian_sharpen.cu # sequential + CUDA sharpen, timing, output check
-│   └── bilinear.cu         # sequential + CUDA resize, timing, output check
+│   └── nearest_neighbor.cu # sequential + CUDA resize, timing, output check
 └── results/                # copied program output, used for the report
 ```
 
@@ -198,7 +198,7 @@ Rules from the spec:
 | M1 ✅ | **Nov 26**   | Setup + sequential sharpen | `stb/` headers added. `openmp/laplacian_sharpen.c` loads an image, runs the sequential sharpen, times it, and saves the result. |
 | M2 ✅ | **Nov 27**   | OpenMP sharpen             | OpenMP sharpen added to the same file. 1/2/4/8 threads × static/dynamic. Output matches the sequential version. |
 | M3 ✅ | **Nov 28**   | Nearest neighbor (sequential + OpenMP) | `openmp/nearest_neighbor.c` works for 0.5× and 2.0×, same timing and output check. |
-| M4 ✅ | **Nov 29 – 30** | CUDA                    | `cuda/laplacian_sharpen.cu` and `cuda/bilinear.cu` with 16×16 and 32×32 blocks, kernel-only and with-transfer times. |
+| M4 ✅ | **Nov 29 – 30** | CUDA                    | `cuda/laplacian_sharpen.cu` and `cuda/nearest_neighbor.cu` with 16×16 and 32×32 blocks, kernel-only and with-transfer times. |
 | M5 | **Dec 1**       | Run all benchmarks         | Every program run on all 4 images. Output saved in `results/`. Tables and charts made for the report. |
 | M6 | **Dec 2**       | Report                     | 4–6 page report: results, speedup, and why (thread overhead on small images, cache effects, GPU copy cost). |
 | M7 | **Dec 3**       | Presentation               | Demo works on new images outside the test set. README brought up to date. |
