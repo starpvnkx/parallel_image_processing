@@ -129,6 +129,11 @@ out[y][x] = round(top * (1 - fy) + bottom * fy)
   our first runs.
 - The CPU uses the `powersave` frequency governor, so clock speed changes
   between runs. That's why the range is wide and the median matters.
+- Bilinear 0.5× scaled almost perfectly in our first run (7.7× with 8
+  threads), because the output is small (256×256) and the work is mostly
+  math. Bilinear 2.0× on the 1024 image scaled much worse (3.8× static, 5.2×
+  dynamic) because it writes a 4 MB output (2048×2048), so memory speed
+  becomes the limit.
 
 ### CUDA
 
@@ -166,7 +171,7 @@ Rules from the spec:
 | M0 ✅ | **Nov 25**   | Planning                   | README and ROADMAP written. Filter, scaling and parallel methods chosen. Test images ready. |
 | M1 ✅ | **Nov 26**   | Setup + sequential blur    | `stb/` headers added. `openmp/gaussian_blur.c` loads an image, runs the sequential blur, times it, and saves the result. |
 | M2 ✅ | **Nov 27**   | OpenMP blur                | OpenMP blur added to the same file. 1/2/4/8 threads × static/dynamic. Output matches the sequential version. |
-| M3 | **Nov 28**      | Bilinear (sequential + OpenMP) | `openmp/bilinear.c` works for 0.5× and 2.0×, same timing and output check. |
+| M3 ✅ | **Nov 28**   | Bilinear (sequential + OpenMP) | `openmp/bilinear.c` works for 0.5× and 2.0×, same timing and output check. |
 | M4 | **Nov 29 – 30** | CUDA                       | `cuda/gaussian_blur.cu` and `cuda/bilinear.cu` with 16×16 and 32×32 blocks, kernel-only and with-transfer times. |
 | M5 | **Dec 1**       | Run all benchmarks         | Every program run on all 4 images. Output saved in `results/`. Tables and charts made for the report. |
 | M6 | **Dec 2**       | Report                     | 4–6 page report: results, speedup, and why (thread overhead on small images, cache effects, GPU copy cost). |

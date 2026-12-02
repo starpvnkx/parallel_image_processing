@@ -14,8 +14,9 @@ Then we time all of them and compare how much faster the parallel versions are.
 The full assignment is in [docs/final_project_specification.pdf](docs/final_project_specification.pdf).
 The plan and milestones are in [ROADMAP.md](ROADMAP.md).
 
-> **Status:** M2 done. `openmp/gaussian_blur.c` compares the sequential blur
-> with OpenMP (1/2/4/8 threads, static/dynamic). Bilinear comes next (M3).
+> **Status:** M3 done. Both OpenMP programs work: `openmp/gaussian_blur.c`
+> and `openmp/bilinear.c` compare the sequential version with OpenMP
+> (1/2/4/8 threads, static/dynamic). CUDA comes next (M4).
 
 ---
 
