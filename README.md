@@ -14,9 +14,9 @@ Then we time all of them and compare how much faster the parallel versions are.
 The full assignment is in [docs/final_project_specification.pdf](docs/final_project_specification.pdf).
 The plan and milestones are in [ROADMAP.md](ROADMAP.md).
 
-> **Status:** M3 done. Both OpenMP programs work: `openmp/gaussian_blur.c`
-> and `openmp/bilinear.c` compare the sequential version with OpenMP
-> (1/2/4/8 threads, static/dynamic). CUDA comes next (M4).
+> **Status:** M4 done. All four programs work: OpenMP and CUDA versions of
+> the blur and the bilinear resize, each compared with the sequential version.
+> Running the full benchmark comes next (M5).
 
 ---
 
@@ -78,10 +78,27 @@ gcc -O2 -fopenmp bilinear.c -o bilinear -lm
 ./bilinear ../images/landscape_1024.png 2.0
 ```
 
-CUDA works the same way, but with `nvcc` from the `cuda/` folder:
+CUDA works the same way, but with `nvcc` from the `cuda/` folder
+(`-arch=native` compiles for the GPU in your machine):
 
 ```bash
-nvcc -O2 gaussian_blur.cu -o gaussian_blur
+cd cuda
+```
+
+```bash
+nvcc -O2 -arch=native gaussian_blur.cu -o gaussian_blur
+```
+
+```bash
+./gaussian_blur ../images/portrait_512.png
+```
+
+```bash
+nvcc -O2 -arch=native bilinear.cu -o bilinear
+```
+
+```bash
+./bilinear ../images/landscape_1024.png 2.0
 ```
 
 ## Requirements

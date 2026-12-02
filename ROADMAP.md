@@ -134,15 +134,28 @@ out[y][x] = round(top * (1 - fy) + bottom * fy)
   math. Bilinear 2.0× on the 1024 image scaled much worse (3.8× static, 5.2×
   dynamic) because it writes a 4 MB output (2048×2048), so memory speed
   becomes the limit.
+- The GPU is an NVIDIA RTX 5070 Laptop GPU. The kernels themselves are very
+  fast (blur 512×512: about 0.014 ms, 120× faster than the CPU), but after
+  each copy the GPU often sits idle for about 1.1 or 2.3 ms before starting
+  the next kernel. We confirmed this with `nsys`: the kernel runs for about
+  0.005 ms and the gap is the GPU waiting (laptop power management). That's
+  why kernel-only and with-transfers times are measured in separate loops,
+  and why with-transfers speedups are small or even below 1× for the 512
+  images.
+- 16×16 blocks were faster than 32×32 for the kernel-only time in our first
+  runs.
 
 ### CUDA
 
 - One GPU thread per output pixel, in 2D blocks of 16×16 and 32×32.
 - Each thread checks `if (x >= w || y >= h) return;` because the grid can be
   slightly larger than the image.
-- Timing with `cudaEvent`, measured two ways (the spec asks for both):
-  - **kernel only**: just the GPU computation
+- Timing with `cudaEvent`, measured two ways (the spec asks for both), each in
+  its own loop:
   - **with transfers**: copy to GPU + kernel + copy back
+  - **kernel only**: just the kernel, with the input already on the GPU
+- The per-pixel function is `__host__ __device__`, so the CPU baseline and the
+  GPU kernel run the same code.
 
 ---
 
@@ -172,7 +185,7 @@ Rules from the spec:
 | M1 ✅ | **Nov 26**   | Setup + sequential blur    | `stb/` headers added. `openmp/gaussian_blur.c` loads an image, runs the sequential blur, times it, and saves the result. |
 | M2 ✅ | **Nov 27**   | OpenMP blur                | OpenMP blur added to the same file. 1/2/4/8 threads × static/dynamic. Output matches the sequential version. |
 | M3 ✅ | **Nov 28**   | Bilinear (sequential + OpenMP) | `openmp/bilinear.c` works for 0.5× and 2.0×, same timing and output check. |
-| M4 | **Nov 29 – 30** | CUDA                       | `cuda/gaussian_blur.cu` and `cuda/bilinear.cu` with 16×16 and 32×32 blocks, kernel-only and with-transfer times. |
+| M4 ✅ | **Nov 29 – 30** | CUDA                    | `cuda/gaussian_blur.cu` and `cuda/bilinear.cu` with 16×16 and 32×32 blocks, kernel-only and with-transfer times. |
 | M5 | **Dec 1**       | Run all benchmarks         | Every program run on all 4 images. Output saved in `results/`. Tables and charts made for the report. |
 | M6 | **Dec 2**       | Report                     | 4–6 page report: results, speedup, and why (thread overhead on small images, cache effects, GPU copy cost). |
 | M7 | **Dec 3**       | Presentation               | Demo works on new images outside the test set. README brought up to date. |
