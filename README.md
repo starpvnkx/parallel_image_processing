@@ -88,11 +88,11 @@ cd cuda
 ```
 
 ```bash
-nvcc -O2 -arch=native gaussian_blur.cu -o gaussian_blur
+nvcc -O2 -arch=native laplacian_sharpen.cu -o laplacian_sharpen
 ```
 
 ```bash
-./gaussian_blur ../images/portrait_512.png
+./laplacian_sharpen ../images/portrait_512.png
 ```
 
 ```bash

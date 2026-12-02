@@ -40,7 +40,7 @@ parallel_image_processing/
 │   ├── laplacian_sharpen.c # sequential + OpenMP sharpen, timing, output check
 │   └── nearest_neighbor.c  # sequential + OpenMP resize, timing, output check
 ├── cuda/
-│   ├── gaussian_blur.cu    # sequential + CUDA blur, timing, output check
+│   ├── laplacian_sharpen.cu # sequential + CUDA sharpen, timing, output check
 │   └── bilinear.cu         # sequential + CUDA resize, timing, output check
 └── results/                # copied program output, used for the report
 ```
@@ -148,7 +148,7 @@ out[y][x] = in[src_y][src_x]
   (handing out rows one at a time has a cost). Enlarging landscape_1024 to
   2.0× (7.6 ms) scaled well, to about 8× with 8 threads.
 - The GPU is an NVIDIA RTX 5070 Laptop GPU. The kernels themselves are very
-  fast (blur 512×512: about 0.014 ms, 120× faster than the CPU), but after
+  fast (sharpen 512×512: about 0.014 ms, 250× faster than the CPU), but after
   each copy the GPU often sits idle for about 1.1 or 2.3 ms before starting
   the next kernel. We confirmed this with `nsys`: the kernel runs for about
   0.005 ms and the gap is the GPU waiting (laptop power management). That's
@@ -198,7 +198,7 @@ Rules from the spec:
 | M1 ✅ | **Nov 26**   | Setup + sequential sharpen | `stb/` headers added. `openmp/laplacian_sharpen.c` loads an image, runs the sequential sharpen, times it, and saves the result. |
 | M2 ✅ | **Nov 27**   | OpenMP sharpen             | OpenMP sharpen added to the same file. 1/2/4/8 threads × static/dynamic. Output matches the sequential version. |
 | M3 ✅ | **Nov 28**   | Nearest neighbor (sequential + OpenMP) | `openmp/nearest_neighbor.c` works for 0.5× and 2.0×, same timing and output check. |
-| M4 ✅ | **Nov 29 – 30** | CUDA                    | `cuda/gaussian_blur.cu` and `cuda/bilinear.cu` with 16×16 and 32×32 blocks, kernel-only and with-transfer times. |
+| M4 ✅ | **Nov 29 – 30** | CUDA                    | `cuda/laplacian_sharpen.cu` and `cuda/bilinear.cu` with 16×16 and 32×32 blocks, kernel-only and with-transfer times. |
 | M5 | **Dec 1**       | Run all benchmarks         | Every program run on all 4 images. Output saved in `results/`. Tables and charts made for the report. |
 | M6 | **Dec 2**       | Report                     | 4–6 page report: results, speedup, and why (thread overhead on small images, cache effects, GPU copy cost). |
 | M7 | **Dec 3**       | Presentation               | Demo works on new images outside the test set. README brought up to date. |
