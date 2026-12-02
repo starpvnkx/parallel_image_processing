@@ -1,5 +1,5 @@
 # Compiled programs
-openmp/gaussian_blur
+openmp/laplacian_sharpen
 openmp/bilinear
 cuda/gaussian_blur
 cuda/bilinear

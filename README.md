@@ -2,7 +2,7 @@
 
 Final project for **CDA 4125: Concepts of Parallel and Distributed Processing**.
 
-We take two simple image operations, a **Gaussian blur** and a **bilinear
+We take two simple image operations, a **Laplacian sharpen** and a **bilinear
 resize**, and write each one three ways:
 
 1. **Sequential**: a normal C loop with one thread (the baseline).
@@ -22,17 +22,19 @@ The plan and milestones are in [ROADMAP.md](ROADMAP.md).
 
 ## The two operations
 
-**Gaussian blur (3×3).** Each output pixel is a weighted average of itself
-and its 8 neighbors:
+**Laplacian sharpen (3×3).** Each output pixel is 5 times itself minus its
+4 direct neighbors (up, down, left, right):
 
 ```
-1 2 1
-2 4 2   / 16
-1 2 1
+ 0 -1  0
+-1  5 -1
+ 0 -1  0
 ```
 
-Pixels outside the image count as `0` (zero-padding), and we always divide by
-16, even at the borders. The output image is the same size as the input.
+This makes edges stand out more. Pixels outside the image count as `0`
+(zero-padding), and the weights are never changed at the borders. The result
+is limited to 0..255, because a pixel can't store anything else. The output
+image is the same size as the input.
 
 **Bilinear interpolation (resize).** For each output pixel, we find the
 matching spot in the input image and mix the 4 nearest input pixels, weighted
@@ -54,18 +56,18 @@ Loading and saving are not timed. Only the operation itself is.
 
 ## Build and run (planned)
 
-OpenMP, Gaussian blur:
+OpenMP, Laplacian sharpen:
 
 ```bash
 cd openmp
 ```
 
 ```bash
-gcc -O2 -fopenmp gaussian_blur.c -o gaussian_blur -lm
+gcc -O2 -fopenmp laplacian_sharpen.c -o laplacian_sharpen -lm
 ```
 
 ```bash
-./gaussian_blur ../images/portrait_512.png
+./laplacian_sharpen ../images/portrait_512.png
 ```
 
 OpenMP, bilinear (second argument is the scale factor):

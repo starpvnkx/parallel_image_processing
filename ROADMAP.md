@@ -14,7 +14,7 @@ methods.
 
 | Choice          | What we use                 |
 |-----------------|-----------------------------|
-| Filter          | 3×3 Gaussian blur           |
+| Filter          | 3×3 Laplacian sharpen       |
 | Scaling         | Bilinear interpolation      |
 | Parallel method | OpenMP (CPU threads)        |
 | Parallel method | CUDA (GPU)                  |
@@ -37,7 +37,7 @@ parallel_image_processing/
 │   ├── stb_image.h         # loads PNG/JPG
 │   └── stb_image_write.h   # saves PNG
 ├── openmp/
-│   ├── gaussian_blur.c     # sequential + OpenMP blur, timing, output check
+│   ├── laplacian_sharpen.c # sequential + OpenMP sharpen, timing, output check
 │   └── bilinear.c          # sequential + OpenMP resize, timing, output check
 ├── cuda/
 │   ├── gaussian_blur.cu    # sequential + CUDA blur, timing, output check
@@ -48,8 +48,8 @@ parallel_image_processing/
 Each program has the same shape:
 
 ```c
-void gaussian_blur_sequential(const unsigned char *in, unsigned char *out, int w, int h);
-void gaussian_blur_openmp(const unsigned char *in, unsigned char *out, int w, int h);
+void laplacian_sharpen_sequential(const unsigned char *in, unsigned char *out, int w, int h);
+void laplacian_sharpen_openmp(const unsigned char *in, unsigned char *out, int w, int h);
 
 int main(int argc, char **argv)
 {
@@ -68,7 +68,15 @@ on its own and compare against its own baseline.
 
 ## 3. How the operations work
 
-### Gaussian blur
+### Laplacian sharpen
+
+Kernel (center 5, cross −1):
+
+```
+ 0 -1  0
+-1  5 -1
+ 0 -1  0
+```
 
 For each pixel `(x, y)`:
 
@@ -78,13 +86,16 @@ for dy in -1..1:
     for dx in -1..1:
         if (x+dx, y+dy) is inside the image:
             sum += weight[dy][dx] * in[y+dy][x+dx]
-out[y][x] = (sum + 8) / 16          // divide by 16, rounded to nearest
+out[y][x] = clamp(sum, 0, 255)
 ```
 
 - Pixels outside the image add `0` (zero-padding).
-- We always divide by 16 (the spec forbids renormalizing at the borders).
-- The biggest possible sum is `16 × 255`, so the result is never above 255.
-  Nothing gets clipped.
+- The weights are never changed at the borders (the spec forbids
+  renormalizing).
+- The sum can be anywhere from `-4 × 255` to `5 × 255`, so it is limited to
+  0..255 (saturation). The image size never changes.
+- Border pixels come out brighter: a missing neighbor subtracts nothing, so
+  `5 × pixel` dominates. The corners usually become 255.
 
 ### Bilinear interpolation
 
@@ -125,8 +136,9 @@ out[y][x] = round(top * (1 - fy) + bottom * fy)
 - The test machine (AMD Ryzen AI 9 HX 370) mixes fast cores (up to 5.2 GHz)
   and slower compact cores (up to 3.3 GHz). With `static`, every thread gets
   the same number of rows, so the slowest core decides the total time. With
-  `dynamic`, faster cores take more rows. That's why `dynamic` was faster in
-  our first runs.
+  `dynamic`, faster cores take more rows. How much this matters depends on
+  which cores the OS picks: for the sharpen on landscape_1024, both schedules
+  reached about 8× with 8 threads.
 - The CPU uses the `powersave` frequency governor, so clock speed changes
   between runs. That's why the range is wide and the median matters.
 - Bilinear 0.5× scaled almost perfectly in our first run (7.7× with 8
@@ -164,7 +176,7 @@ out[y][x] = round(top * (1 - fy) + bottom * fy)
 | Thing           | Values                                                    |
 |-----------------|-----------------------------------------------------------|
 | Images          | portrait_512, landscape_512, portrait_1024, landscape_1024 |
-| Operations      | blur, resize 0.5×, resize 2.0×                            |
+| Operations      | sharpen, resize 0.5×, resize 2.0×                         |
 | OpenMP          | threads 1, 2, 4, 8 × schedule static, dynamic             |
 | CUDA            | block 16×16, 32×32                                        |
 
@@ -182,8 +194,8 @@ Rules from the spec:
 | #  | Date            | Milestone                  | Done when                                                                 |
 |----|-----------------|----------------------------|---------------------------------------------------------------------------|
 | M0 ✅ | **Nov 25**   | Planning                   | README and ROADMAP written. Filter, scaling and parallel methods chosen. Test images ready. |
-| M1 ✅ | **Nov 26**   | Setup + sequential blur    | `stb/` headers added. `openmp/gaussian_blur.c` loads an image, runs the sequential blur, times it, and saves the result. |
-| M2 ✅ | **Nov 27**   | OpenMP blur                | OpenMP blur added to the same file. 1/2/4/8 threads × static/dynamic. Output matches the sequential version. |
+| M1 ✅ | **Nov 26**   | Setup + sequential sharpen | `stb/` headers added. `openmp/laplacian_sharpen.c` loads an image, runs the sequential sharpen, times it, and saves the result. |
+| M2 ✅ | **Nov 27**   | OpenMP sharpen             | OpenMP sharpen added to the same file. 1/2/4/8 threads × static/dynamic. Output matches the sequential version. |
 | M3 ✅ | **Nov 28**   | Bilinear (sequential + OpenMP) | `openmp/bilinear.c` works for 0.5× and 2.0×, same timing and output check. |
 | M4 ✅ | **Nov 29 – 30** | CUDA                    | `cuda/gaussian_blur.cu` and `cuda/bilinear.cu` with 16×16 and 32×32 blocks, kernel-only and with-transfer times. |
 | M5 | **Dec 1**       | Run all benchmarks         | Every program run on all 4 images. Output saved in `results/`. Tables and charts made for the report. |
@@ -194,7 +206,7 @@ Rules from the spec:
 
 ## 7. Grading checklist (from the spec)
 
-- [ ] **Correctness (20):** no clipping. Blur and resize each work on their own. Parallel output matches sequential.
+- [ ] **Correctness (20):** no clipping. Sharpen and resize each work on their own. Parallel output matches sequential.
 - [ ] **Code quality (25):** clean OpenMP and CUDA code. No race conditions, deadlocks or false sharing.
 - [ ] **Benchmarking (20):** timing excludes loading and saving. 1 warm-up + 5 runs. Median and range. CUDA kernel time separate from copy time.
 - [ ] **Report (20):** 4–6 pages.

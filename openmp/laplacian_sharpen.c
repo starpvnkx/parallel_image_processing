@@ -1,22 +1,25 @@
 /*
- * 3x3 Gaussian blur on a grayscale image: sequential vs OpenMP.
+ * 3x3 Laplacian sharpen on a grayscale image: sequential vs OpenMP.
  *
- * Kernel (divided by 16):
- *     1 2 1
- *     2 4 2
- *     1 2 1
+ * Kernel (center 5, cross -1):
+ *      0 -1  0
+ *     -1  5 -1
+ *      0 -1  0
  *
  * Rules from the spec:
  *   - Pixels outside the image count as 0 (zero-padding).
- *   - Always divide by 16, also at the borders (no renormalization).
+ *   - No renormalization of the weights at the borders.
  *   - The output has the same size as the input.
+ *
+ * The result can go below 0 or above 255, so it is limited to 0..255
+ * (saturation), because a pixel can only store values in that range.
  *
  * The OpenMP version is tested with 1, 2, 4 and 8 threads, using both
  * static and dynamic scheduling, and its output is compared with the
  * sequential output.
  *
- * Build:  gcc -O2 -fopenmp gaussian_blur.c -o gaussian_blur -lm
- * Run:    ./gaussian_blur ../images/portrait_512.png [output.png]
+ * Build:  gcc -O2 -fopenmp laplacian_sharpen.c -o laplacian_sharpen -lm
+ * Run:    ./laplacian_sharpen ../images/portrait_512.png [output.png]
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,9 +37,9 @@
 #define CACHE_LINE 64
 
 static const int KERNEL[3][3] = {
-    {1, 2, 1},
-    {2, 4, 2},
-    {1, 2, 1},
+    { 0, -1,  0},
+    {-1,  5, -1},
+    { 0, -1,  0},
 };
 
 static const int THREAD_COUNTS[] = {1, 2, 4, 8};
@@ -45,8 +48,8 @@ static const int THREAD_COUNTS[] = {1, 2, 4, 8};
 // -----------------------------------------------------------------------------
 // One output pixel. Both versions use this, so they compute exactly the same thing.
 // -----------------------------------------------------------------------------
-static inline unsigned char blur_pixel(const unsigned char *in, int width, int height,
-                                       int x, int y)
+static inline unsigned char sharpen_pixel(const unsigned char *in, int width, int height,
+                                          int x, int y)
 {
     int sum = 0;
 
@@ -63,24 +66,25 @@ static inline unsigned char blur_pixel(const unsigned char *in, int width, int h
         }
     }
 
-    // Divide by 16, rounding to the nearest integer (+8 is half of 16).
-    // The largest possible sum is 16 * 255, so the result is at most 255.
-    return (unsigned char)((sum + 8) / 16);
+    // Saturate: the sum can be from -4 * 255 to 5 * 255, but a pixel holds 0..255.
+    if (sum < 0) sum = 0;
+    if (sum > 255) sum = 255;
+    return (unsigned char)sum;
 }
 
 // -----------------------------------------------------------------------------
-// 1. Sequential Gaussian blur (baseline)
+// 1. Sequential Laplacian sharpen (baseline)
 // -----------------------------------------------------------------------------
-void gaussian_blur_sequential(const unsigned char *in, unsigned char *out,
-                              int width, int height)
+void laplacian_sharpen_sequential(const unsigned char *in, unsigned char *out,
+                                  int width, int height)
 {
     for (int y = 0; y < height; y++)
         for (int x = 0; x < width; x++)
-            out[y * width + x] = blur_pixel(in, width, height, x, y);
+            out[y * width + x] = sharpen_pixel(in, width, height, x, y);
 }
 
 // -----------------------------------------------------------------------------
-// 2. OpenMP Gaussian blur
+// 2. OpenMP Laplacian sharpen
 //
 // The rows (outer loop) are split among the threads. schedule(runtime) means
 // the schedule (static or dynamic) is picked in main() with omp_set_schedule(),
@@ -90,13 +94,13 @@ void gaussian_blur_sequential(const unsigned char *in, unsigned char *out,
 // different output pixels. x, y and sum are declared inside the loop, so each
 // thread has its own copy.
 // -----------------------------------------------------------------------------
-void gaussian_blur_openmp(const unsigned char *in, unsigned char *out,
-                          int width, int height)
+void laplacian_sharpen_openmp(const unsigned char *in, unsigned char *out,
+                              int width, int height)
 {
     #pragma omp parallel for schedule(runtime)
     for (int y = 0; y < height; y++)
         for (int x = 0; x < width; x++)
-            out[y * width + x] = blur_pixel(in, width, height, x, y);
+            out[y * width + x] = sharpen_pixel(in, width, height, x, y);
 }
 
 // -----------------------------------------------------------------------------
@@ -114,19 +118,19 @@ unsigned char *alloc_image(int width, int height)
     return aligned_alloc(CACHE_LINE, padded);
 }
 
-typedef void (*blur_function)(const unsigned char *, unsigned char *, int, int);
+typedef void (*filter_function)(const unsigned char *, unsigned char *, int, int);
 
-// Runs the blur WARMUP_RUNS times without timing, then TIMED_RUNS times with
+// Runs the filter WARMUP_RUNS times without timing, then TIMED_RUNS times with
 // timing. Each run time (in ms) is stored in times_ms.
-void time_blur(blur_function blur, const unsigned char *in, unsigned char *out,
-               int width, int height, double *times_ms)
+void time_filter(filter_function filter, const unsigned char *in, unsigned char *out,
+                 int width, int height, double *times_ms)
 {
     for (int i = 0; i < WARMUP_RUNS; i++)
-        blur(in, out, width, height);
+        filter(in, out, width, height);
 
     for (int i = 0; i < TIMED_RUNS; i++) {
         double t0 = omp_get_wtime();
-        blur(in, out, width, height);
+        filter(in, out, width, height);
         double t1 = omp_get_wtime();
         times_ms[i] = (t1 - t0) * 1000.0;
     }
@@ -168,7 +172,7 @@ int main(int argc, char **argv)
         return 1;
     }
     const char *input_path = argv[1];
-    const char *output_path = (argc >= 3) ? argv[2] : "gaussian_blur_output.png";
+    const char *output_path = (argc >= 3) ? argv[2] : "laplacian_sharpen_output.png";
 
     // Load the image as grayscale (1 channel). Not timed.
     int width, height, original_channels;
@@ -189,7 +193,7 @@ int main(int argc, char **argv)
     }
 
     printf("============================================================================\n");
-    printf("Gaussian blur 3x3\n");
+    printf("Laplacian sharpen 3x3\n");
     printf("Image: %s (%d x %d, grayscale)\n", input_path, width, height);
     printf("CPU cores available: %d\n", omp_get_num_procs());
     printf("Runs: %d warm-up + %d timed (times are median and min - max)\n",
@@ -203,7 +207,7 @@ int main(int argc, char **argv)
     double min, max;
 
     // --- Sequential ---
-    time_blur(gaussian_blur_sequential, in, out_seq, width, height, times_ms);
+    time_filter(laplacian_sharpen_sequential, in, out_seq, width, height, times_ms);
     double seq_median = median_and_range(times_ms, TIMED_RUNS, &min, &max);
     printf("%-26s %11.3f %10.3f - %10.3f %8.2fx %10s %8s\n",
            "Sequential", seq_median, min, max, 1.0, "-", "-");
@@ -223,7 +227,7 @@ int main(int argc, char **argv)
             omp_set_num_threads(threads);
 
             memset(out_par, 0, (size_t)width * height);  // so the check is fair
-            time_blur(gaussian_blur_openmp, in, out_par, width, height, times_ms);
+            time_filter(laplacian_sharpen_openmp, in, out_par, width, height, times_ms);
             double median = median_and_range(times_ms, TIMED_RUNS, &min, &max);
 
             double speedup = seq_median / median;
@@ -249,7 +253,7 @@ int main(int argc, char **argv)
     if (!stbi_write_png(output_path, width, height, 1, out_par, width)) {
         fprintf(stderr, "Error: could not save '%s'\n", output_path);
     } else {
-        printf("Saved blurred image to '%s'\n", output_path);
+        printf("Saved sharpened image to '%s'\n", output_path);
     }
 
     stbi_image_free(in);
