@@ -3,7 +3,8 @@
 This document covers how the project is organized, what we chose to build,
 and the milestones (simulated schedule: **Nov 25 – Dec 3**).
 
-The requirements come from [docs/final_project_specification.pdf](docs/final_project_specification.pdf).
+The requirements come from [final_project_specification.pdf](final_project_specification.pdf).
+How to run everything is in [RUNNING.md](RUNNING.md).
 
 ---
 
@@ -28,11 +29,13 @@ no Makefile, no extra libraries besides `stb_image`.
 
 ```
 parallel_image_processing/
-├── README.md
-├── ROADMAP.md
+├── README.md               # overview and links to the docs
 ├── docs/
+│   ├── RUNNING.md          # how to compile, run and benchmark
+│   ├── ROADMAP.md          # this file
+│   ├── IMAGE_SOURCES.md    # where the test images come from
 │   └── final_project_specification.pdf
-├── images/                 # test images (portrait/landscape, 512 and 1024) + SOURCES.md
+├── images/                 # test images (portrait/landscape, 512 and 1024)
 ├── stb/
 │   ├── stb_image.h         # loads PNG/JPG
 │   └── stb_image_write.h   # saves PNG
