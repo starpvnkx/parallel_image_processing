@@ -11,14 +11,16 @@ We take two simple image operations, a **Laplacian sharpen** and a
 
 Then we time all of them and compare how much faster the parallel versions are.
 
-> **Status:** M5 done. All four programs work, and the full benchmark has been
-> run: see [results/summary.md](results/summary.md) and the charts in
-> [results/charts/](results/charts/). The report comes next (M6).
+> **Status:** M6 done. All four programs work, the full benchmark has been run
+> ([results/summary.md](results/summary.md), [results/charts/](results/charts/)),
+> and the final report is in [docs/report/](docs/report/). The class
+> presentation comes next (M7).
 
 ## Documentation
 
 | Document | What's in it |
 |----------|--------------|
+| [docs/report/CDA4125_Final_Report_Herrera_Zeledon.docx](docs/report/CDA4125_Final_Report_Herrera_Zeledon.docx) | The final technical report |
 | [docs/RUNNING.md](docs/RUNNING.md) | How to compile and run each program, and how to run the full benchmark |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Project structure, how the operations and parallel versions work, milestones, notes for the report |
 | [docs/IMAGE_SOURCES.md](docs/IMAGE_SOURCES.md) | Where the test images come from |

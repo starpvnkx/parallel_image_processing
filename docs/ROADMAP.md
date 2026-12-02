@@ -34,6 +34,7 @@ parallel_image_processing/
 │   ├── RUNNING.md          # how to compile, run and benchmark
 │   ├── ROADMAP.md          # this file
 │   ├── IMAGE_SOURCES.md    # where the test images come from
+│   ├── report/             # final report (.docx)
 │   └── final_project_specification.pdf
 ├── images/                 # test images (portrait/landscape, 512 and 1024)
 ├── stb/
@@ -225,7 +226,7 @@ Rules from the spec:
 | M3 ✅ | **Nov 28**   | Nearest neighbor (sequential + OpenMP) | `openmp/nearest_neighbor.c` works for 0.5× and 2.0×, same timing and output check. |
 | M4 ✅ | **Nov 29 – 30** | CUDA                    | `cuda/laplacian_sharpen.cu` and `cuda/nearest_neighbor.cu` with 16×16 and 32×32 blocks, kernel-only and with-transfer times. |
 | M5 ✅ | **Dec 1**    | Run all benchmarks         | Every program run on all 4 images. Output saved in `results/`. Tables and charts made for the report. |
-| M6 | **Dec 2**       | Report                     | 4–6 page report: results, speedup, and why (thread overhead on small images, cache effects, GPU copy cost). |
+| M6 ✅ | **Dec 2**    | Report                     | Report in `docs/report/` (Word): cover page and 8 pages with concept diagrams, results tables and charts, and analysis (scheduling on a hybrid CPU, thread overhead on small images, cache effects, GPU block size and copy cost). |
 | M7 | **Dec 3**       | Presentation               | Demo works on new images outside the test set. README brought up to date. |
 
 ---
