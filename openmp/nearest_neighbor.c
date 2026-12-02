@@ -1,8 +1,9 @@
 /*
- * Bilinear interpolation (resize) on a grayscale image: sequential vs OpenMP.
+ * Nearest-neighbor resampling (resize) on a grayscale image: sequential vs OpenMP.
  *
- * For every output pixel we find where it lands in the input image, then mix
- * the 4 nearest input pixels, weighted by how close they are.
+ * For every output pixel we find where its center lands in the input image
+ * and copy the input pixel that contains that point. No mixing, no math on
+ * the pixel values.
  *
  * Rules from the spec:
  *   - Any scale factor works; we test 0.5 (shrink) and 2.0 (enlarge).
@@ -12,8 +13,8 @@
  * static and dynamic scheduling, and its output is compared with the
  * sequential output.
  *
- * Build:  gcc -O2 -fopenmp bilinear.c -o bilinear -lm
- * Run:    ./bilinear ../images/landscape_1024.png 2.0 [output.png]
+ * Build:  gcc -O2 -fopenmp nearest_neighbor.c -o nearest_neighbor -lm
+ * Run:    ./nearest_neighbor ../images/landscape_1024.png 2.0 [output.png]
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,58 +37,36 @@ static const int THREAD_COUNTS[] = {1, 2, 4, 8};
 // -----------------------------------------------------------------------------
 // One output pixel. Both versions use this, so they compute exactly the same thing.
 // -----------------------------------------------------------------------------
-static inline unsigned char bilinear_pixel(const unsigned char *in, int in_width,
-                                           int in_height, int x, int y, float factor)
+static inline unsigned char nearest_pixel(const unsigned char *in, int in_width,
+                                          int in_height, int x, int y, float factor)
 {
     // Where the center of output pixel (x, y) lands in the input image.
-    float src_x = (x + 0.5f) / factor - 0.5f;
-    float src_y = (y + 0.5f) / factor - 0.5f;
+    // The value is never negative, so (int) works like floor() and picks the
+    // input pixel that contains that point.
+    int src_x = (int)((x + 0.5f) / factor);
+    int src_y = (int)((y + 0.5f) / factor);
 
     // Clamp to the image, so positions outside it use the edge pixels.
-    if (src_x < 0) src_x = 0;
-    if (src_y < 0) src_y = 0;
     if (src_x > in_width - 1) src_x = in_width - 1;
     if (src_y > in_height - 1) src_y = in_height - 1;
 
-    // The 4 neighbors: (x0, y0) is the top-left one.
-    // src_x and src_y are never negative here, so (int) works like floor().
-    int x0 = (int)src_x;
-    int y0 = (int)src_y;
-    int x1 = (x0 + 1 < in_width) ? x0 + 1 : x0;
-    int y1 = (y0 + 1 < in_height) ? y0 + 1 : y0;
-
-    // How far we are from the top-left neighbor (0.0 to 1.0).
-    float fx = src_x - x0;
-    float fy = src_y - y0;
-
-    float top_left     = in[y0 * in_width + x0];
-    float top_right    = in[y0 * in_width + x1];
-    float bottom_left  = in[y1 * in_width + x0];
-    float bottom_right = in[y1 * in_width + x1];
-
-    // Mix horizontally, then vertically.
-    float top    = top_left    * (1 - fx) + top_right    * fx;
-    float bottom = bottom_left * (1 - fx) + bottom_right * fx;
-    float value  = top * (1 - fy) + bottom * fy;
-
-    // The weights add up to 1, so value stays between 0 and 255 (no clipping).
-    // Adding 0.5 rounds to the nearest integer.
-    return (unsigned char)(value + 0.5f);
+    return in[src_y * in_width + src_x];
 }
 
 // -----------------------------------------------------------------------------
-// 1. Sequential bilinear resize (baseline)
+// 1. Sequential nearest-neighbor resize (baseline)
 // -----------------------------------------------------------------------------
-void bilinear_sequential(const unsigned char *in, int in_width, int in_height,
-                         unsigned char *out, int out_width, int out_height, float factor)
+void nearest_neighbor_sequential(const unsigned char *in, int in_width, int in_height,
+                                 unsigned char *out, int out_width, int out_height,
+                                 float factor)
 {
     for (int y = 0; y < out_height; y++)
         for (int x = 0; x < out_width; x++)
-            out[y * out_width + x] = bilinear_pixel(in, in_width, in_height, x, y, factor);
+            out[y * out_width + x] = nearest_pixel(in, in_width, in_height, x, y, factor);
 }
 
 // -----------------------------------------------------------------------------
-// 2. OpenMP bilinear resize
+// 2. OpenMP nearest-neighbor resize
 //
 // The output rows (outer loop) are split among the threads. schedule(runtime)
 // means the schedule (static or dynamic) is picked in main() with
@@ -96,13 +75,14 @@ void bilinear_sequential(const unsigned char *in, int in_width, int in_height,
 // No locks are needed: the input is only read, and every thread writes to
 // different output pixels.
 // -----------------------------------------------------------------------------
-void bilinear_openmp(const unsigned char *in, int in_width, int in_height,
-                     unsigned char *out, int out_width, int out_height, float factor)
+void nearest_neighbor_openmp(const unsigned char *in, int in_width, int in_height,
+                             unsigned char *out, int out_width, int out_height,
+                             float factor)
 {
     #pragma omp parallel for schedule(runtime)
     for (int y = 0; y < out_height; y++)
         for (int x = 0; x < out_width; x++)
-            out[y * out_width + x] = bilinear_pixel(in, in_width, in_height, x, y, factor);
+            out[y * out_width + x] = nearest_pixel(in, in_width, in_height, x, y, factor);
 }
 
 // -----------------------------------------------------------------------------
@@ -178,7 +158,7 @@ int main(int argc, char **argv)
     }
     const char *input_path = argv[1];
     float factor = (float)atof(argv[2]);
-    const char *output_path = (argc >= 4) ? argv[3] : "bilinear_output.png";
+    const char *output_path = (argc >= 4) ? argv[3] : "nearest_neighbor_output.png";
 
     if (factor <= 0) {
         fprintf(stderr, "Error: the scale factor must be a positive number\n");
@@ -210,7 +190,7 @@ int main(int argc, char **argv)
     }
 
     printf("============================================================================\n");
-    printf("Bilinear interpolation, scale %.2fx\n", factor);
+    printf("Nearest-neighbor resampling, scale %.2fx\n", factor);
     printf("Image: %s (%d x %d -> %d x %d, grayscale)\n",
            input_path, in_width, in_height, out_width, out_height);
     printf("CPU cores available: %d\n", omp_get_num_procs());
@@ -225,7 +205,7 @@ int main(int argc, char **argv)
     double min, max;
 
     // --- Sequential ---
-    time_resize(bilinear_sequential, in, in_width, in_height,
+    time_resize(nearest_neighbor_sequential, in, in_width, in_height,
                 out_seq, out_width, out_height, factor, times_ms);
     double seq_median = median_and_range(times_ms, TIMED_RUNS, &min, &max);
     printf("%-26s %11.3f %10.3f - %10.3f %8.2fx %10s %8s\n",
@@ -246,7 +226,7 @@ int main(int argc, char **argv)
             omp_set_num_threads(threads);
 
             memset(out_par, 0, (size_t)out_width * out_height);  // so the check is fair
-            time_resize(bilinear_openmp, in, in_width, in_height,
+            time_resize(nearest_neighbor_openmp, in, in_width, in_height,
                         out_par, out_width, out_height, factor, times_ms);
             double median = median_and_range(times_ms, TIMED_RUNS, &min, &max);
 

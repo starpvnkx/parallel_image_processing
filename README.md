@@ -2,8 +2,8 @@
 
 Final project for **CDA 4125: Concepts of Parallel and Distributed Processing**.
 
-We take two simple image operations, a **Laplacian sharpen** and a **bilinear
-resize**, and write each one three ways:
+We take two simple image operations, a **Laplacian sharpen** and a
+**nearest-neighbor resize**, and write each one three ways:
 
 1. **Sequential**: a normal C loop with one thread (the baseline).
 2. **OpenMP**: the same loop split across CPU threads.
@@ -36,10 +36,10 @@ This makes edges stand out more. Pixels outside the image count as `0`
 is limited to 0..255, because a pixel can't store anything else. The output
 image is the same size as the input.
 
-**Bilinear interpolation (resize).** For each output pixel, we find the
-matching spot in the input image and mix the 4 nearest input pixels, weighted
-by distance. We test shrinking to **0.5×** and enlarging to **2.0×**. Spots
-that fall outside the image use the closest edge pixel.
+**Nearest-neighbor resampling (resize).** For each output pixel, we find the
+matching spot in the input image and copy the input pixel at that spot. We
+test shrinking to **0.5×** and enlarging to **2.0×**. Spots that fall outside
+the image use the closest edge pixel.
 
 ## How each program works
 
@@ -70,14 +70,14 @@ gcc -O2 -fopenmp laplacian_sharpen.c -o laplacian_sharpen -lm
 ./laplacian_sharpen ../images/portrait_512.png
 ```
 
-OpenMP, bilinear (second argument is the scale factor):
+OpenMP, nearest neighbor (second argument is the scale factor):
 
 ```bash
-gcc -O2 -fopenmp bilinear.c -o bilinear -lm
+gcc -O2 -fopenmp nearest_neighbor.c -o nearest_neighbor -lm
 ```
 
 ```bash
-./bilinear ../images/landscape_1024.png 2.0
+./nearest_neighbor ../images/landscape_1024.png 2.0
 ```
 
 CUDA works the same way, but with `nvcc` from the `cuda/` folder

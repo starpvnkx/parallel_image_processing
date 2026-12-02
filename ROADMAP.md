@@ -15,7 +15,7 @@ methods.
 | Choice          | What we use                 |
 |-----------------|-----------------------------|
 | Filter          | 3×3 Laplacian sharpen       |
-| Scaling         | Bilinear interpolation      |
+| Scaling         | Nearest-neighbor resampling |
 | Parallel method | OpenMP (CPU threads)        |
 | Parallel method | CUDA (GPU)                  |
 
@@ -38,7 +38,7 @@ parallel_image_processing/
 │   └── stb_image_write.h   # saves PNG
 ├── openmp/
 │   ├── laplacian_sharpen.c # sequential + OpenMP sharpen, timing, output check
-│   └── bilinear.c          # sequential + OpenMP resize, timing, output check
+│   └── nearest_neighbor.c  # sequential + OpenMP resize, timing, output check
 ├── cuda/
 │   ├── gaussian_blur.cu    # sequential + CUDA blur, timing, output check
 │   └── bilinear.cu         # sequential + CUDA resize, timing, output check
@@ -97,23 +97,23 @@ out[y][x] = clamp(sum, 0, 255)
 - Border pixels come out brighter: a missing neighbor subtracts nothing, so
   `5 × pixel` dominates. The corners usually become 255.
 
-### Bilinear interpolation
+### Nearest-neighbor resampling
 
 For a scale factor `s` (0.5 or 2.0), the output is `round(w × s)` ×
 `round(h × s)`. For each output pixel `(x, y)`:
 
 ```
-src_x = (x + 0.5) / s - 0.5        // where this pixel lands in the input
-src_y = (y + 0.5) / s - 0.5
+src_x = floor((x + 0.5) / s)       // input pixel that contains this pixel's center
+src_y = floor((y + 0.5) / s)
 clamp src_x to [0, w-1] and src_y to [0, h-1]   // edge pixels outside the image
-
-x0 = floor(src_x), x1 = min(x0 + 1, w - 1), fx = src_x - x0
-y0 = floor(src_y), y1 = min(y0 + 1, h - 1), fy = src_y - y0
-
-top    = in[y0][x0] * (1 - fx) + in[y0][x1] * fx
-bottom = in[y1][x0] * (1 - fx) + in[y1][x1] * fx
-out[y][x] = round(top * (1 - fy) + bottom * fy)
+out[y][x] = in[src_y][src_x]
 ```
+
+- At 2.0×, every input pixel is copied into a 2×2 block.
+- At 0.5×, every output pixel takes the bottom-right pixel of each 2×2 input
+  block (`src_x = 2x + 1`).
+- Pixel values are only copied, never computed, so the output is exact and
+  nothing can be clipped.
 
 ---
 
@@ -141,11 +141,12 @@ out[y][x] = round(top * (1 - fy) + bottom * fy)
   reached about 8× with 8 threads.
 - The CPU uses the `powersave` frequency governor, so clock speed changes
   between runs. That's why the range is wide and the median matters.
-- Bilinear 0.5× scaled almost perfectly in our first run (7.7× with 8
-  threads), because the output is small (256×256) and the work is mostly
-  math. Bilinear 2.0× on the 1024 image scaled much worse (3.8× static, 5.2×
-  dynamic) because it writes a 4 MB output (2048×2048), so memory speed
-  becomes the limit.
+- Nearest neighbor does almost no math, so the work per pixel is tiny.
+  Shrinking portrait_512 to 0.5× takes only 0.12 ms sequentially, so thread
+  start-up overhead shows clearly: static stopped improving after 4 threads
+  (3.9× with 8), and dynamic with 1 thread was slower than sequential
+  (handing out rows one at a time has a cost). Enlarging landscape_1024 to
+  2.0× (7.6 ms) scaled well, to about 8× with 8 threads.
 - The GPU is an NVIDIA RTX 5070 Laptop GPU. The kernels themselves are very
   fast (blur 512×512: about 0.014 ms, 120× faster than the CPU), but after
   each copy the GPU often sits idle for about 1.1 or 2.3 ms before starting
@@ -196,7 +197,7 @@ Rules from the spec:
 | M0 ✅ | **Nov 25**   | Planning                   | README and ROADMAP written. Filter, scaling and parallel methods chosen. Test images ready. |
 | M1 ✅ | **Nov 26**   | Setup + sequential sharpen | `stb/` headers added. `openmp/laplacian_sharpen.c` loads an image, runs the sequential sharpen, times it, and saves the result. |
 | M2 ✅ | **Nov 27**   | OpenMP sharpen             | OpenMP sharpen added to the same file. 1/2/4/8 threads × static/dynamic. Output matches the sequential version. |
-| M3 ✅ | **Nov 28**   | Bilinear (sequential + OpenMP) | `openmp/bilinear.c` works for 0.5× and 2.0×, same timing and output check. |
+| M3 ✅ | **Nov 28**   | Nearest neighbor (sequential + OpenMP) | `openmp/nearest_neighbor.c` works for 0.5× and 2.0×, same timing and output check. |
 | M4 ✅ | **Nov 29 – 30** | CUDA                    | `cuda/gaussian_blur.cu` and `cuda/bilinear.cu` with 16×16 and 32×32 blocks, kernel-only and with-transfer times. |
 | M5 | **Dec 1**       | Run all benchmarks         | Every program run on all 4 images. Output saved in `results/`. Tables and charts made for the report. |
 | M6 | **Dec 2**       | Report                     | 4–6 page report: results, speedup, and why (thread overhead on small images, cache effects, GPU copy cost). |

@@ -1,6 +1,6 @@
 # Compiled programs
 openmp/laplacian_sharpen
-openmp/bilinear
+openmp/nearest_neighbor
 cuda/gaussian_blur
 cuda/bilinear
 
