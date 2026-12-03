@@ -35,6 +35,7 @@ parallel_image_processing/
 │   ├── ROADMAP.md          # this file
 │   ├── IMAGE_SOURCES.md    # where the test images come from
 │   ├── report/             # final report (.docx)
+│   ├── presentation/       # class presentation (.pptx)
 │   └── final_project_specification.pdf
 ├── images/                 # test images (portrait/landscape, 512 and 1024)
 ├── stb/

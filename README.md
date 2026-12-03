@@ -21,6 +21,7 @@ Then we time all of them and compare how much faster the parallel versions are.
 | Document | What's in it |
 |----------|--------------|
 | [docs/report/CDA4125_Final_Report_Herrera_Zeledon.docx](docs/report/CDA4125_Final_Report_Herrera_Zeledon.docx) | The final technical report |
+| [docs/presentation/CDA4125_Presentation_Herrera_Zeledon.pptx](docs/presentation/CDA4125_Presentation_Herrera_Zeledon.pptx) | Class presentation (12 slides with speaker notes); also in Google Slides |
 | [docs/RUNNING.md](docs/RUNNING.md) | How to compile and run each program, and how to run the full benchmark |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Project structure, how the operations and parallel versions work, milestones, notes for the report |
 | [docs/IMAGE_SOURCES.md](docs/IMAGE_SOURCES.md) | Where the test images come from |
